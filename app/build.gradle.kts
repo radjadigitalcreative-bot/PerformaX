@@ -15,8 +15,8 @@ android {
         applicationId = "id.biz.yuka.performax"
         minSdk = 29
         targetSdk = 35
-        versionCode = 726
-        versionName = "7.2.6-pxn"
+        versionCode = 727
+        versionName = "7.2.7-pxn"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         splits {
