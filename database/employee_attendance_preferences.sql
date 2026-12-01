@@ -63,9 +63,7 @@ BEGIN
  IF TG_OP='UPDATE' THEN
    IF NEW.default_store_id IS NOT DISTINCT FROM OLD.default_store_id AND NEW.default_shift_id IS NOT DISTINCT FROM OLD.default_shift_id AND NEW.work_days IS NOT DISTINCT FROM OLD.work_days THEN RETURN NEW; END IF;
  END IF;
- IF NEW.default_store_id IS NOT NULL THEN
-   UPDATE public.user_stores SET is_primary=(store_id=NEW.default_store_id) WHERE user_id=NEW.user_id;
- END IF;
+ -- Attendance defaults do not change account store assignments.
  -- Only future automatically generated rows without attendance/requests are regenerated.
  -- Today's schedule, history, bulk/manual overrides and linked requests are preserved.
  DELETE FROM public.user_schedules s WHERE s.user_id=NEW.user_id
