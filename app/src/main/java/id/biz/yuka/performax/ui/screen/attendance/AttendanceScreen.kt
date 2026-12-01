@@ -140,8 +140,11 @@ fun AttendanceScreen(
                         item {
                             Column {
                                 Text("Lokasi Absensi", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                if (viewModel.storeName.isNotBlank()) {
-                                    Text(viewModel.storeName, style = MaterialTheme.typography.bodySmall, color = WonderGrey)
+                                if (attendance.storeName.isNotBlank()) {
+                                    Text(attendance.storeName, style = MaterialTheme.typography.bodySmall, color = WonderGrey)
+                                }
+                                viewModel.storeRadiusMeters?.let { radius ->
+                                    Text("Radius shift: ${radius.toInt()} m", style = MaterialTheme.typography.bodySmall, color = WonderGrey)
                                 }
                             }
 
@@ -149,43 +152,24 @@ fun AttendanceScreen(
 
                             Card(modifier = Modifier.fillMaxWidth().height(250.dp), shape = RoundedCornerShape(16.dp)) {
 
-                                // Ambil data koordinat
-                                val inLat = attendance.checkInLatitude
-                                val inLng = attendance.checkInLongitude
-                                val outLat = attendance.checkOutLatitude
-                                val outLng = attendance.checkOutLongitude
-
-                                val storeLat = viewModel.storeLat ?: -6.2000
-                                val storeLng = viewModel.storeLng ?: 106.8166
-                                val storeLabel = viewModel.storeName
-
-                                val markers = mutableListOf<MapMarker>()
-                                var centerMarker: MapMarker? = null // Penentu pusat kamera peta
-
-                                if (storeLat != 0.0) {
-                                    val storeMarker = MapMarker(storeLat, storeLng, storeLabel.ifBlank { "Toko/Cabang" })
-                                    markers.add(storeMarker)
-                                    centerMarker = storeMarker
-                                }
-
-                                if (inLat != 0.0) {
-                                    val inMarker = MapMarker(inLat, inLng, "📍 Titik Masuk")
-                                    markers.add(inMarker)
-                                    // Jika koordinat toko belum dimuat, jadikan titik masuk sebagai pusat kamera
-                                    if (centerMarker == null) centerMarker = inMarker
-                                }
-
-                                if (outLat != 0.0) {
-                                    val outMarker = MapMarker(outLat, outLng, "🚩 Titik Keluar")
-                                    markers.add(outMarker)
+                                val officeMarker = viewModel.storeLocation
+                                val markers = buildList {
+                                    officeMarker?.let { add(it) }
+                                    if (attendance.checkInLatitude != 0.0 || attendance.checkInLongitude != 0.0) {
+                                        add(MapMarker(attendance.checkInLatitude, attendance.checkInLongitude, "📍 Titik Masuk"))
+                                    }
+                                    if (attendance.checkOutLatitude != 0.0 || attendance.checkOutLongitude != 0.0) {
+                                        add(MapMarker(attendance.checkOutLatitude, attendance.checkOutLongitude, "🚩 Titik Keluar"))
+                                    }
                                 }
 
                                 LeafletMap(
                                     modifier = Modifier.fillMaxSize(),
                                     markers = markers,
-                                    radiusInMeters = 50.0,
-                                    circleCenter = MapMarker(storeLat, storeLng),
-                                    zoomLevel = 18
+                                    radiusInMeters = viewModel.storeRadiusMeters,
+                                    circleCenter = officeMarker,
+                                    zoomLevel = 18,
+                                    fitRadiusInView = true
                                 )
                             }
                         }

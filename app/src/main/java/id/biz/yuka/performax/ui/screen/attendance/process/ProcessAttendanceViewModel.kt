@@ -18,6 +18,7 @@ import id.biz.yuka.libperformx.repository.*
 import id.biz.yuka.libperformx.request.ProcessAttendanceRequest
 import id.biz.yuka.libperformx.utils.ResultState
 import id.biz.yuka.performax.ui.components.MapMarker
+import id.biz.yuka.performax.utils.AttendancePolicy
 import id.biz.yuka.performax.utils.FaceDetectionService
 import id.biz.yuka.performax.utils.FaceRecognitionService
 import io.github.jan.supabase.gotrue.auth
@@ -154,11 +155,13 @@ class ProcessAttendanceViewModel @Inject constructor(
             val preferencesRead = async { employeeRepository.getAttendancePreferences(userId) }
             val manualRead = async { attendanceRepository.checkPendingManualAttendance(userId, today) }
             val extraRead = async { attendanceRepository.checkPendingExtraWorkRequest(userId, today) }
-            val scheduleRead = async { scheduleRepository.getDailyAttendanceSchedule(userId, today) }
+            val scheduleRead = async { scheduleRepository.getDailyAttendanceSchedules(userId, today) }
 
+            var primaryStoreId: String? = null
             when (val empRes = employeeRead.await()) {
                 is ResultState.Success -> {
                     employeeName = empRes.data.fullName
+                    primaryStoreId = empRes.data.stores.singleOrNull { it.isPrimary }?.id
                     val savedStr = empRes.data.faceEmbedding
                     if (!savedStr.isNullOrEmpty()) {
                         savedFaceEmbedding = savedStr.split(",").mapNotNull { it.toFloatOrNull() }.toFloatArray()
@@ -171,19 +174,17 @@ class ProcessAttendanceViewModel @Inject constructor(
                 }
             }
 
-            when (val preferences = preferencesRead.await()) {
-                is ResultState.Success -> {
-                    requirePhoto = preferences.data.require_photo
-                    allowAnyTime = preferences.data.allow_any_time
-                    maxCheckInTime = preferences.data.max_check_in_time
-                }
+            val preferences = when (val result = preferencesRead.await()) {
+                is ResultState.Success -> result.data
                 is ResultState.Error -> {
                     attendanceState = "TIME_ERROR"
-                    timeErrorMessage = "Gagal memuat aturan absensi: ${preferences.message}"
+                    timeErrorMessage = "Gagal memuat aturan absensi: ${result.message}"
                     return@launch
                 }
             }
-
+            requirePhoto = preferences.require_photo
+            allowAnyTime = preferences.allow_any_time
+            maxCheckInTime = preferences.max_check_in_time
 
             // 1. Cek apakah ada pengajuan Absen Manual status 'pending' hari ini
             try {
@@ -213,10 +214,37 @@ class ProcessAttendanceViewModel @Inject constructor(
 
             when (val scheduleRes = scheduleRead.await()) {
                 is ResultState.Success -> {
-                    val schedule = scheduleRes.data
+                    val schedules = scheduleRes.data
+                    val recordedScheduleIds = if (schedules.size > 1) {
+                        when (val recorded = attendanceRepository.getRecordedScheduleIds(userId, today)) {
+                            is ResultState.Success -> recorded.data
+                            is ResultState.Error -> {
+                                attendanceState = "TIME_ERROR"
+                                timeErrorMessage = "Gagal memuat absensi hari ini: ${recorded.message}"
+                                return@launch
+                            }
+                        }
+                    } else emptySet()
+                    val schedule = AttendancePolicy.selectSchedule(
+                        schedules = schedules,
+                        recordedScheduleIds = recordedScheduleIds,
+                        defaultStoreId = preferences.default_store_id,
+                        defaultShiftId = preferences.default_shift_id,
+                        primaryStoreId = primaryStoreId
+                    )
                     if (schedule == null) {
                         attendanceState = "TIME_ERROR"
-                        timeErrorMessage = "Anda tidak memiliki jadwal shift hari ini."
+                        timeErrorMessage = if (schedules.isEmpty()) {
+                            "Anda tidak memiliki jadwal shift hari ini."
+                        } else {
+                            "Ada beberapa jadwal shift hari ini. Hubungi admin untuk memeriksa penempatan Anda."
+                        }
+                        return@launch
+                    }
+                    val radius = AttendancePolicy.radiusInMeters(schedule.shifts?.attendanceRadius)
+                    if (radius == null) {
+                        attendanceState = "TIME_ERROR"
+                        timeErrorMessage = "Radius absensi untuk shift ini belum valid. Hubungi admin."
                         return@launch
                     }
                     activeScheduleId = schedule.id
@@ -244,7 +272,7 @@ class ProcessAttendanceViewModel @Inject constructor(
                     // ✅ LANGSUNG PRE-POPULATE DATA TOKO SEBELUM PINDAH STATE
                     storeName = storeDetail.name
                     storeLocation = MapMarker(storeDetail.latitude, storeDetail.longitude, storeDetail.name)
-                    maxRadiusMeters = (schedule.shifts?.attendanceRadius ?: 0).toDouble()
+                    maxRadiusMeters = radius
 
                     val currentTime = LocalTime.now(ZoneId.of("Asia/Jakarta"))
                     val startTime = parseTimeSafe(schedule.shifts?.startTime ?: "00:00:00")

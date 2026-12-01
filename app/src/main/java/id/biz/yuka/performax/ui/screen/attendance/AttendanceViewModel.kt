@@ -6,12 +6,17 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import id.biz.yuka.libperformx.SupabaseConfig // TAMBAHAN
+import id.biz.yuka.libperformx.SupabaseConfig
 import id.biz.yuka.libperformx.entity.AttendanceDetailEntity
 import id.biz.yuka.libperformx.repository.AttendanceRepository
 import id.biz.yuka.libperformx.repository.StoreRepository
 import id.biz.yuka.libperformx.utils.ResultState
-import io.github.jan.supabase.gotrue.auth // TAMBAHAN
+import id.biz.yuka.performax.ui.components.MapMarker
+import id.biz.yuka.performax.utils.AttendancePolicy
+import io.github.jan.supabase.gotrue.auth
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
@@ -26,9 +31,11 @@ class AttendanceViewModel @Inject constructor(
     var dateList by mutableStateOf<List<LocalDate>>(emptyList())
     var selectedDate by mutableStateOf(LocalDate.now())
 
-    var storeName by mutableStateOf("")
-    var storeLat by mutableStateOf<Double?>(null)
-    var storeLng by mutableStateOf<Double?>(null)
+    var storeLocation by mutableStateOf<MapMarker?>(null)
+        private set
+    var storeRadiusMeters by mutableStateOf<Double?>(null)
+        private set
+    private var mapLoadJob: Job? = null
 
     private var allAttendances by mutableStateOf<List<AttendanceDetailEntity>>(emptyList())
 
@@ -78,26 +85,30 @@ class AttendanceViewModel @Inject constructor(
     }
 
     private fun fetchStoreDetailForSelectedDate() {
-        val currentAttendance = getSelectedAttendance()
-        val storeId = currentAttendance?.storeId
+        mapLoadJob?.cancel()
+        storeLocation = null
+        storeRadiusMeters = null
+        val attendance = getSelectedAttendance() ?: return
 
-        if (storeId != null) {
-            viewModelScope.launch {
-                val result = storeRepository.getStoreDetail(storeId)
-                if (result is ResultState.Success) {
-                    storeName = result.data.name
-                    storeLat = result.data.latitude
-                    storeLng = result.data.longitude
-                } else {
-                    storeName = "Gagal memuat lokasi toko"
-                    storeLat = null
-                    storeLng = null
+        mapLoadJob = viewModelScope.launch {
+            val radiusRead = async {
+                attendanceRepository.getAttendanceShiftRadius(attendance.userId, attendance.id)
+            }
+            val store = storeRepository.getStoreDetail(attendance.storeId)
+            val radius = radiusRead.await()
+            ensureActive()
+
+            if (store is ResultState.Success) {
+                val office = store.data
+                if (office.latitude in -90.0..90.0 && office.longitude in -180.0..180.0 &&
+                    (office.latitude != 0.0 || office.longitude != 0.0)
+                ) {
+                    storeLocation = MapMarker(office.latitude, office.longitude, office.name)
+                    if (radius is ResultState.Success) {
+                        storeRadiusMeters = AttendancePolicy.radiusInMeters(radius.data)
+                    }
                 }
             }
-        } else {
-            storeName = ""
-            storeLat = null
-            storeLng = null
         }
     }
 }

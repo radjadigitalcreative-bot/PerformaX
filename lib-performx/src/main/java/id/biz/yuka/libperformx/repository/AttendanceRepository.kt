@@ -13,10 +13,13 @@ import id.biz.yuka.libperformx.request.RespondExtraWorkRequest
 import id.biz.yuka.libperformx.request.RespondManualAttendanceRequest
 import id.biz.yuka.libperformx.response.AttendanceDetailResponse
 import id.biz.yuka.libperformx.response.AttendanceResponse
+import id.biz.yuka.libperformx.response.AttendanceScheduleLink
+import id.biz.yuka.libperformx.response.AttendanceScheduleRadius
 import id.biz.yuka.libperformx.response.ScheduleIdResponse
 import id.biz.yuka.libperformx.utils.ResultState
 import id.biz.yuka.libperformx.utils.safeSupabaseCall
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.storage.storage
 
@@ -84,6 +87,44 @@ class AttendanceRepository {
             response?.toEntity()
         }
     }
+
+    suspend fun getRecordedScheduleIds(userId: String, date: String): ResultState<Set<String>> =
+        safeSupabaseCall {
+            SupabaseConfig.client.postgrest["attendances"]
+                .select(columns = Columns.raw("schedule_id,check_in_time")) {
+                    filter {
+                        eq("user_id", userId)
+                        eq("attendance_date", date)
+                    }
+                }
+                .decodeList<AttendanceScheduleLink>()
+                .filter { it.check_in_time != null }
+                .map { it.schedule_id }
+                .toSet()
+        }
+
+    suspend fun getAttendanceShiftRadius(userId: String, attendanceId: String): ResultState<Int?> =
+        safeSupabaseCall {
+            // Match the actual attendance record, not another shift at the same site/date.
+            val scheduleId = SupabaseConfig.client.postgrest["attendances"]
+                .select(columns = Columns.raw("schedule_id")) {
+                    filter {
+                        eq("id", attendanceId)
+                        eq("user_id", userId)
+                    }
+                }
+                .decodeSingleOrNull<AttendanceScheduleLink>()?.schedule_id
+                ?: return@safeSupabaseCall null
+
+            SupabaseConfig.client.postgrest["user_schedules"]
+                .select(columns = Columns.raw("shifts(attendance_radius)")) {
+                    filter {
+                        eq("id", scheduleId)
+                        eq("user_id", userId)
+                    }
+                }
+                .decodeSingleOrNull<AttendanceScheduleRadius>()?.shifts?.attendance_radius
+        }
 
     // PATTERN 2: Panggil Fungsi RPC untuk Check-In atau Check-Out
     suspend fun processAttendance(request: ProcessAttendanceRequest): ResultState<AttendanceEntity> {
