@@ -1,5 +1,8 @@
 package id.biz.yuka.performax.ui.screen.home
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -18,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import id.biz.yuka.performax.service.LiveLocationTracking
+import id.biz.yuka.performax.service.LocationRecoveryAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +62,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val trackingStatus by LiveLocationTracking.status.collectAsState()
     val profile = viewModel.userProfile
-    LaunchedEffect(profile?.id) {
+    LaunchedEffect(profile?.id, profile?.role) {
         profile?.let {
             LiveLocationTracking.startFromHome(context, it.id, it.role)
             id.biz.yuka.performax.service.TokenSyncWorker.enqueue(context)
@@ -146,8 +150,20 @@ fun HomeScreen(
                             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                                 Column(Modifier.padding(16.dp)) {
                                     Text("Lokasi realtime", fontWeight = FontWeight.Bold)
-                                    Text(trackingStatus, style = MaterialTheme.typography.bodyMedium)
-                                    Text("Target pembaruan 15–30 detik selama GPS dan koneksi tersedia. Pemantauan lokasi berjalan otomatis selama login dan ditampilkan melalui notifikasi.", style = MaterialTheme.typography.bodySmall)
+                                    Text(trackingStatus.message, style = MaterialTheme.typography.bodyMedium)
+                                    when (trackingStatus.action) {
+                                        LocationRecoveryAction.RETRY -> TextButton(
+                                            onClick = { LiveLocationTracking.startFromHome(context, profile.id, profile.role) }
+                                        ) { Text("Coba lagi") }
+                                        LocationRecoveryAction.OPEN_SETTINGS -> TextButton(
+                                            onClick = {
+                                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    Uri.fromParts("package", context.packageName, null)))
+                                            }
+                                        ) { Text("Buka pengaturan izin") }
+                                        null -> Text("Pembaruan ditargetkan tiap 15–30 detik saat GPS dan koneksi tersedia.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                         }

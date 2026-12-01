@@ -17,7 +17,7 @@ import io.github.jan.supabase.gotrue.auth
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
-import java.time.LocalDate
+import java.time.ZonedDateTime
 import javax.inject.Inject
 
 @HiltViewModel
@@ -101,10 +101,14 @@ class HomeViewModel @Inject constructor(
             return
         }
 
-        // Warning 2: Jadwal Bulan Depan
-        val nextMonth = LocalDate.now().plusMonths(1)
-        val startOfNextMonth = nextMonth.withDayOfMonth(1).toString()
-        val endOfNextMonth = nextMonth.withDayOfMonth(nextMonth.lengthOfMonth()).toString()
+        // Before the scheduled publication window, an empty next month is expected.
+        val nextMonth = ScheduleWarningPolicy.nextMonthToCheck(ZonedDateTime.now())
+        if (nextMonth == null) {
+            currentWarning = null
+            return
+        }
+        val startOfNextMonth = nextMonth.atDay(1).toString()
+        val endOfNextMonth = nextMonth.atEndOfMonth().toString()
 
         val nextScheduleRes = attendanceRepository.getMonthlyScheduleCount(userId, startOfNextMonth, endOfNextMonth)
         if (nextScheduleRes is ResultState.Success && nextScheduleRes.data == 0) {

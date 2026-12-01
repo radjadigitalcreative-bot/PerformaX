@@ -21,7 +21,6 @@ import id.biz.yuka.libperformx.repository.LocationRepository
 import id.biz.yuka.libperformx.utils.ResultState
 import id.biz.yuka.performax.MainActivity
 import id.biz.yuka.performax.R
-import io.github.jan.supabase.gotrue.SessionStatus
 import io.github.jan.supabase.gotrue.auth
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -42,7 +41,9 @@ class LocationForegroundService : Service() {
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) { result.lastLocation?.let { fixes.trySend(it) } }
         override fun onLocationAvailability(availability: LocationAvailability) {
-            if (!availability.isLocationAvailable) status("Menunggu GPS • lokasi belum diperbarui")
+            if (isRunning && !availability.isLocationAvailable && LiveLocationTracking.status.value.action == null) {
+                status("Menunggu GPS • lokasi belum diperbarui")
+            }
         }
     }
     override fun onBind(intent: Intent?): IBinder? = null
@@ -56,9 +57,25 @@ class LocationForegroundService : Service() {
             .setContentText(message).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .build()
     }
-    private fun status(message: String) {
-        LiveLocationTracking.report(message)
+    private fun status(message: String, action: LocationRecoveryAction? = null) {
+        LiveLocationTracking.report(message, action)
         if (isRunning) (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification(message))
+    }
+
+    private fun sessionAction(expectedUserId: String) = trackingSessionAction(
+        expectedUserId,
+        LiveLocationTracking.enabledUser(this),
+        SupabaseConfig.client.auth.currentUserOrNull()?.id
+    )
+
+    private suspend fun awaitTrackingSession(expectedUserId: String): Boolean {
+        if (sessionAction(expectedUserId) == TrackingSessionAction.WAIT) {
+            status("Menunggu sesi login • lokasi belum dikirim")
+            withTimeoutOrNull(15_000) {
+                SupabaseConfig.client.auth.sessionStatus.first { sessionAction(expectedUserId) != TrackingSessionAction.WAIT }
+            }
+        }
+        return sessionAction(expectedUserId) == TrackingSessionAction.SEND
     }
 
     @SuppressLint("MissingPermission")
@@ -69,43 +86,59 @@ class LocationForegroundService : Service() {
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification("Menunggu GPS…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         } catch (_: Exception) {
-            LiveLocationTracking.report("Izin lokasi belum tersedia. Buka aplikasi untuk mengaktifkan.")
+            LiveLocationTracking.report("Lokasi realtime belum dapat dimulai.", LocationRecoveryAction.RETRY)
             stopSelf(); return START_NOT_STICKY
         }
         isRunning = true
         status("Lokasi realtime aktif • menunggu GPS")
         trackingJob = scope.launch {
             try {
-                withTimeoutOrNull(5_000) {
-                    SupabaseConfig.client.auth.sessionStatus.first { it !is SessionStatus.LoadingFromStorage }
-                }
-                if (SupabaseConfig.client.auth.currentUserOrNull()?.id != enabledId) return@launch
+                if (!awaitTrackingSession(enabledId)) return@launch
+                status("Lokasi realtime aktif • menunggu GPS")
                 val gate = LocationDeliveryGate()
                 val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, LocationDeliveryGate.INTERVAL_MS)
                     .setMinUpdateIntervalMillis(10_000).setMaxUpdateDelayMillis(15_000).setMaxUpdateAgeMillis(0).build()
-                fusedLocationClient.requestLocationUpdates(request, callback, Looper.getMainLooper()).await()
+                withTimeout(15_000) {
+                    fusedLocationClient.requestLocationUpdates(request, callback, Looper.getMainLooper()).await()
+                }
                 for (location in fixes) {
-                    if (SupabaseConfig.client.auth.currentUserOrNull()?.id != enabledId) break
+                    when (sessionAction(enabledId)) {
+                        TrackingSessionAction.STOP -> break
+                        TrackingSessionAction.WAIT -> {
+                            if (!awaitTrackingSession(enabledId)) break
+                            // Discard fixes queued while the authenticated identity was unavailable.
+                            fixes.tryReceive()
+                            continue
+                        }
+                        TrackingSessionAction.SEND -> Unit
+                    }
                     val now = SystemClock.elapsedRealtime()
                     if (!gate.shouldUpload(now, location.elapsedRealtimeNanos / 1_000_000, location.latitude, location.longitude)) continue
                     val result = withTimeoutOrNull(15_000) {
                         locationRepository.recordUserLocation(location.latitude, location.longitude, "realtime_foreground",
                             Instant.ofEpochMilli(location.time).toString(), expectedUserId = enabledId)
                     }
+                    if (sessionAction(enabledId) == TrackingSessionAction.STOP) break
                     if (result is ResultState.Success) {
                         gate.markSuccess(now)
                         val time = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.of("Asia/Jakarta")).format(Instant.now())
                         status("Lokasi realtime aktif • terkirim $time WIB")
                     } else status("Menunggu koneksi • lokasi belum terkirim")
                 }
+            } catch (_: TimeoutCancellationException) {
+                status("GPS belum siap. Coba aktifkan kembali.", LocationRecoveryAction.RETRY)
             } catch (e: CancellationException) { throw e
-            } catch (_: Exception) { status("Lokasi terhenti. Periksa izin/GPS lalu buka aplikasi.")
+            } catch (_: SecurityException) {
+                status("Izin lokasi presisi tidak tersedia.", LocationRecoveryAction.OPEN_SETTINGS)
+            } catch (_: Exception) {
+                status("Lokasi realtime berhenti. Periksa GPS.", LocationRecoveryAction.RETRY)
             } finally {
                 fusedLocationClient.removeLocationUpdates(callback)
                 isRunning = false
-                val previousStatus = LiveLocationTracking.status.value
-                if (previousStatus.startsWith("Lokasi realtime aktif") || previousStatus.startsWith("Menunggu")) {
-                    LiveLocationTracking.report("Lokasi realtime berhenti • buka aplikasi untuk mengaktifkan")
+                if (LiveLocationTracking.enabledUser(this@LocationForegroundService) == enabledId &&
+                    LiveLocationTracking.status.value.action == null
+                ) {
+                    LiveLocationTracking.report("Lokasi realtime berhenti.", LocationRecoveryAction.RETRY)
                 }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()

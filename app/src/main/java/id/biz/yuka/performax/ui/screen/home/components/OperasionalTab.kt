@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.biz.yuka.libperformx.summary.DailyReportCardState
@@ -93,39 +94,46 @@ fun AttendanceCardsSection(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // ✅ Menyematkan listState agar terpantau geserannya
-        LazyRow(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val targetRoute = if (isOwnerOrAdmin) {
-                Screen.OwnerAttendance.route
-            } else {
-                Screen.Attendance.route
-            }
-
-            item {
-                PortfolioCard(onClick = { onNavigateToMenu(targetRoute) })
-            }
-
-            if (userStores.isNotEmpty()) {
-                items(userStores) { store ->
-                    MainAttendanceCard(
-                        storeName = store.name,
-                        checkIn = viewModel.checkInTime,
-                        checkOut = viewModel.checkOutTime,
-                        isOwnerOrAdmin = isOwnerOrAdmin // Melempar parameter role
-                    )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val sidePadding = if (maxWidth < 340.dp) 12.dp else 16.dp
+            val historyWidth = if (maxWidth < 340.dp) 72.dp else 80.dp
+            // Fit the history shortcut and the entire first attendance card on narrow screens.
+            val cardWidth = (maxWidth - sidePadding * 2 - historyWidth - 6.dp).coerceIn(140.dp, 280.dp)
+            LazyRow(
+                state = listState,
+                contentPadding = PaddingValues(horizontal = sidePadding),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val targetRoute = if (isOwnerOrAdmin) {
+                    Screen.OwnerAttendance.route
+                } else {
+                    Screen.Attendance.route
                 }
-            } else {
+
                 item {
-                    MainAttendanceCard(
-                        storeName = "Pusat",
-                        checkIn = viewModel.checkInTime,
-                        checkOut = viewModel.checkOutTime,
-                        isOwnerOrAdmin = isOwnerOrAdmin
-                    )
+                    PortfolioCard(cardWidth = historyWidth, onClick = { onNavigateToMenu(targetRoute) })
+                }
+
+                if (userStores.isNotEmpty()) {
+                    items(userStores) { store ->
+                        MainAttendanceCard(
+                            storeName = store.name,
+                            checkIn = viewModel.checkInTime,
+                            checkOut = viewModel.checkOutTime,
+                            isOwnerOrAdmin = isOwnerOrAdmin,
+                            cardWidth = cardWidth
+                        )
+                    }
+                } else {
+                    item {
+                        MainAttendanceCard(
+                            storeName = "Pusat",
+                            checkIn = viewModel.checkInTime,
+                            checkOut = viewModel.checkOutTime,
+                            isOwnerOrAdmin = isOwnerOrAdmin,
+                            cardWidth = cardWidth
+                        )
+                    }
                 }
             }
         }
@@ -154,10 +162,10 @@ fun AttendanceCardsSection(
 }
 
 @Composable
-fun PortfolioCard(onClick: () -> Unit) {
+fun PortfolioCard(onClick: () -> Unit, cardWidth: Dp = 80.dp) {
     Box(
         modifier = Modifier
-            .width(80.dp)
+            .width(cardWidth)
             .height(140.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFFB2EBF2))
@@ -180,14 +188,15 @@ fun MainAttendanceCard(
     storeName: String,
     checkIn: String,
     checkOut: String,
-    isOwnerOrAdmin: Boolean
+    isOwnerOrAdmin: Boolean,
+    cardWidth: Dp = 280.dp
 ) {
     val formattedIn = formatTimeWIB(checkIn)
     val formattedOut = formatTimeWIB(checkOut)
 
     Box(
         modifier = Modifier
-            .width(280.dp)
+            .width(cardWidth)
             .height(140.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(WonderOrange)
