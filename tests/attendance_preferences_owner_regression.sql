@@ -1,5 +1,7 @@
--- Run inside a transaction and roll back. Uses active sessions and existing
--- fixtures, but never commits the test preference or any regenerated schedule.
+-- Uses active sessions and existing fixtures. Never commits test changes.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '25s';
 DO $test$
 DECLARE
   owner_session record;
@@ -52,3 +54,5 @@ BEGIN
   ) THEN RAISE EXCEPTION 'Saving preferences changed account assignments'; END IF;
 END
 $test$;
+
+ROLLBACK;
