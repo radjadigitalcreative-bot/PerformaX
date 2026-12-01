@@ -1,6 +1,5 @@
 package id.biz.yuka.libperformx.repository
 
-import android.util.Log
 import id.biz.yuka.libperformx.SupabaseConfig
 import id.biz.yuka.libperformx.entity.ScheduleEntity
 import id.biz.yuka.libperformx.entity.ShiftEntity
@@ -35,26 +34,26 @@ class ScheduleRepository {
         }
     }
 
-    suspend fun getDailyAttendanceSchedule(userId: String, date: String): ResultState<ScheduleEntity?> {
-        return try {
-            // Hapus safeSupabaseCall SEMENTARA untuk debugging
-            val response = SupabaseConfig.client.postgrest["user_schedules"]
-                .select(columns = Columns.raw("*, shifts(*)")) {
-                    filter {
-                        eq("user_id", userId)
-                        eq("work_date", date)
-                    }
+    private suspend fun readDailySchedules(userId: String, date: String): List<ScheduleEntity> =
+        SupabaseConfig.client.postgrest["user_schedules"]
+            .select(columns = Columns.raw("*, shifts(*)")) {
+                filter {
+                    eq("user_id", userId)
+                    eq("work_date", date)
                 }
-                .decodeSingleOrNull<ScheduleResponse>()
+            }
+            .decodeList<ScheduleResponse>()
+            .map { it.toEntity() }
 
-            ResultState.Success(response?.toEntity())
-        } catch (e: Exception) {
-            // ✅ CEK LOGCAT ANDROID STUDIO DENGAN FILTER "Supabase"
-            Log.e("SupabaseDebug", "Error Detail: ${e.message}")
-            e.printStackTrace()
-            ResultState.Error(e.message ?: "Unknown Error")
+    suspend fun getDailyAttendanceSchedules(userId: String, date: String): ResultState<List<ScheduleEntity>> =
+        safeSupabaseCall { readDailySchedules(userId, date) }
+
+    suspend fun getDailyAttendanceSchedule(userId: String, date: String): ResultState<ScheduleEntity?> =
+        safeSupabaseCall {
+            val schedules = readDailySchedules(userId, date)
+            check(schedules.size <= 1) { "Ada lebih dari satu jadwal shift untuk tanggal ini." }
+            schedules.singleOrNull()
         }
-    }
 
     suspend fun getMonthlyAttendanceSchedule(userId: String, startDate: String, endDate: String): ResultState<List<ScheduleEntity>> {
         return safeSupabaseCall {

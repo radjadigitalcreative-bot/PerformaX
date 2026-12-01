@@ -15,6 +15,18 @@ data class AttendanceResponse(
 )
 
 @Serializable
+internal data class AttendanceScheduleLink(
+    val schedule_id: String,
+    val check_in_time: String? = null
+)
+
+@Serializable
+internal data class AttendanceScheduleRadius(val shifts: AttendanceShiftRadius? = null)
+
+@Serializable
+internal data class AttendanceShiftRadius(val attendance_radius: Int? = null)
+
+@Serializable
 data class AttendanceDetailResponse(
     val attendance_id: String,
     val user_id: String,

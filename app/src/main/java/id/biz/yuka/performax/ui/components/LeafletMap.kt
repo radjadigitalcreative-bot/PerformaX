@@ -31,14 +31,15 @@ fun LeafletMap(
     circleCenter: MapMarker? = null,
     zoomLevel: Int = 15,
     onMapClick: ((lat: Double, lng: Double) -> Unit)? = null,
-    isInteractive: Boolean = true // ✅ TAMBAHAN: Kontrol Interaktivitas
+    isInteractive: Boolean = true,
+    fitRadiusInView: Boolean = false
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isMapLoaded by remember { mutableStateOf(false) }
     
     val currentOnMapClick by rememberUpdatedState(onMapClick)
 
-    val htmlContent = remember(isInteractive) {
+    val htmlContent = remember(isInteractive, zoomLevel, fitRadiusInView) {
         """
         <!DOCTYPE html>
         <html>
@@ -108,7 +109,10 @@ fun LeafletMap(
 
                     window.setCircle = function(lat, lng, radius) {
                         console.log("Menggambar radius " + radius + "m di " + lat + "," + lng);
-                        if (currentCircle) map.removeLayer(currentCircle);
+                        if (currentCircle) {
+                            map.removeLayer(currentCircle);
+                            currentCircle = null;
+                        }
                         if (radius > 0) {
                             currentCircle = L.circle([lat, lng], {
                                 color: '#FE8F33',
@@ -116,6 +120,11 @@ fun LeafletMap(
                                 fillOpacity: 0.2,
                                 radius: radius
                             }).addTo(map);
+                            if ($fitRadiusInView) {
+                                var bounds = currentCircle.getBounds();
+                                markerList.forEach(marker => bounds.extend(marker.getLatLng()));
+                                map.fitBounds(bounds, { padding: [20, 20] });
+                            }
                         }
                     }
                     console.log("Inisialisasi JS Leaflet sukses.");
@@ -137,9 +146,14 @@ fun LeafletMap(
         }
     }
 
-    LaunchedEffect(radiusInMeters, circleCenter, isMapLoaded) {
-        if (isMapLoaded && circleCenter != null && radiusInMeters != null) {
-            webViewRef?.evaluateJavascript("window.setCircle(${circleCenter.lat}, ${circleCenter.lng}, $radiusInMeters)", null)
+    LaunchedEffect(radiusInMeters, circleCenter, isMapLoaded, fitRadiusInView, markers.takeIf { fitRadiusInView }) {
+        if (isMapLoaded) {
+            val circleUpdate = if (circleCenter != null && radiusInMeters != null) {
+                "window.setCircle(${circleCenter.lat}, ${circleCenter.lng}, $radiusInMeters)"
+            } else {
+                "window.setCircle(0, 0, 0)"
+            }
+            webViewRef?.evaluateJavascript(circleUpdate, null)
         }
     }
 
