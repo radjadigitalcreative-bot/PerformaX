@@ -1,0 +1,17 @@
+name: RDC build inventory
+on:
+  push:
+    branches: [maintenance/build-retention-20261218]
+    paths: [.github/workflows/rdc-build-inventory.yml]
+permissions:
+  actions: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: List active artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.expired==false) | ["RDCITEM", .id, .workflow_run.id, .name, .size_in_bytes, .created_at] | @tsv'
