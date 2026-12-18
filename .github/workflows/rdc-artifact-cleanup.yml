@@ -1,0 +1,188 @@
+# RDC policy: only verified, disposable test APK/AAB (3d) and QA evidence (7d).
+# Never delete Git data, credentials, release assets, signed/unsigned Play candidates, or unknown artifacts.
+name: RDC safe artifact cleanup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/rdc-artifact-cleanup.yml']
+  schedule:
+    - cron: '32 18 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Preview only (uncheck to apply verified cleanup)'
+        type: boolean
+        default: true
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: rdc-private-build-backups
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.repository_owner == 'radjadigitalcreative-bot' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Inspect and clean explicitly allowlisted test artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RDC_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        shell: python
+        run: |
+          """RDC artifact hygiene: allowlisted disposable test output only."""
+          import datetime as dt
+          import hashlib
+          import json
+          import os
+          import re
+          import stat
+          import subprocess
+          import tempfile
+          import zipfile
+          from pathlib import Path, PurePosixPath
+          
+          UTC = dt.timezone.utc
+          MAX = 512 * 1024 * 1024
+          # This is replaced by the repository-specific explicit allowlist in the workflow.
+          RULES = {"rdc-test-apk":{"kind":"android-test","days":3},"rdc-test-aab":{"kind":"android-test","days":3},"rdc-qa-screenshots":{"kind":"image","days":7},"rdc-qa-test-results":{"kind":"junit","days":7},"android-draft-test-results":{"kind":"junit","days":7}}
+          SENSITIVE = re.compile(r'(?:^|[._/ -])(?:signing|keystore|upload[-_ ]?key|private[-_ ]?key|credential[s]?|secret[s]?|backup|production|prod|release|password|\.env)(?:$|[._/ -])|\.(?:jks|keystore|p12|pfx|pem|key|pkcs8|ppk|kdb|asc)$', re.I)
+          TEST_APK = re.compile(r'(?:^|[._ -])(?:debug|uji|test|qa)(?:$|[._ -])', re.I)
+          PRIVATE_PEM = re.compile(rb'-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----')
+          
+          def timestamp(s):
+              return dt.datetime.fromisoformat(s.replace('Z', '+00:00'))
+          
+          def within_rule(entry, now):
+              rule = RULES.get(entry.get('name'))
+              if not rule or entry.get('expired') or not entry.get('digest', '').startswith('sha256:'):
+                  return None
+              if SENSITIVE.search(entry['name']):
+                  return None
+              size = entry.get('size_in_bytes')
+              if not isinstance(size, int) or size <= 0 or size > MAX:
+                  return None
+              run = entry.get('workflow_run')
+              if not run or not run.get('repository_id') or run.get('head_repository_id') != run['repository_id']:
+                  return None
+              if (run.get('head_branch') or '').startswith('maintenance/'):
+                  return None
+              try:
+                  age = now - timestamp(entry['created_at'])
+              except (TypeError, ValueError, KeyError):
+                  return None
+              return rule if age >= dt.timedelta(days=rule['days']) else None
+          
+          def safe_member(info):
+              p = PurePosixPath(info.filename)
+              return (not p.is_absolute() and '..' not in p.parts
+                      and '\\' not in info.filename and not SENSITIVE.search(info.filename)
+                      and not stat.S_ISLNK(info.external_attr >> 16)
+                      and not (info.flag_bits & 1))
+          
+          def inspect_archive(path, kind):
+              try:
+                  with zipfile.ZipFile(path) as z:
+                      entries = z.infolist()
+                      if len(entries) > 10000 or sum(i.file_size for i in entries) > MAX:
+                          return False
+                      if not all(safe_member(i) for i in entries):
+                          return False
+                      files = [i for i in entries if not i.is_dir()]
+                      if not files or z.testzip() is not None:
+                          return False
+                      for i in files:
+                          suffix = PurePosixPath(i.filename).suffix.lower()
+                          if kind == 'image':
+                              if suffix not in ('.png','.jpg','.jpeg','.webp'):
+                                  return False
+                              with z.open(i) as f:
+                                  h = f.read(12)
+                              if not (h.startswith(b'\x89PNG\r\n\x1a\n') or h.startswith(b'\xff\xd8\xff') or (h.startswith(b'RIFF') and h[8:12] == b'WEBP')):
+                                  return False
+                          elif kind == 'junit':
+                              if suffix != '.xml' or not PurePosixPath(i.filename).name.startswith('TEST-') or i.file_size > 4*1024*1024:
+                                  return False
+                              data = z.read(i)
+                              if PRIVATE_PEM.search(data) or not re.search(rb'<testsuites?\b',data[:4096]):
+                                  return False
+                          elif kind == 'android-test':
+                              if suffix not in ('.apk','.aab') or not TEST_APK.search(PurePosixPath(i.filename).name):
+                                  return False
+                              with z.open(i) as member, tempfile.TemporaryFile() as apk:
+                                  while chunk := member.read(1024*1024):
+                                      apk.write(chunk)
+                                  apk.seek(0)
+                                  with zipfile.ZipFile(apk) as app:
+                                      members = app.infolist()
+                                      if not members or not all(safe_member(m) for m in members):
+                                          return False
+                                      names = {m.filename for m in members}
+                                      if not ({'AndroidManifest.xml','base/manifest/AndroidManifest.xml'} & names):
+                                          return False
+                          else:
+                              return False
+                  return True
+              except (OSError, RuntimeError, ValueError, zipfile.BadZipFile, NotImplementedError):
+                  return False
+          
+          def api(root, path, *args):
+              return subprocess.check_output(['gh','api',root+path,*args])
+          
+          def run():
+              repo = os.environ['GITHUB_REPOSITORY']
+              if repo.split('/')[0] != 'radjadigitalcreative-bot':
+                  raise RuntimeError('Unexpected repository owner')
+              root = 'repos/'+repo
+              dry_run = os.environ.get('RDC_DRY_RUN','true').lower() != 'false'
+              now = dt.datetime.now(UTC)
+              pages = json.loads(api(root, '/actions/artifacts?per_page=100', '--paginate','--slurp'))
+              items = [a for p in pages for a in p.get('artifacts',[])]
+              removed = candidates = kept = 0
+              errors = 0
+              for entry in items:
+                  rule = within_rule(entry, now)
+                  if not rule:
+                      kept += 1
+                      continue
+                  aid = int(entry['id'])
+                  try:
+                      run = json.loads(api(root, '/actions/runs/'+str(int(entry['workflow_run']['id']))))
+                      if run.get('status') != 'completed':
+                          kept += 1
+                          continue
+                      with tempfile.TemporaryDirectory() as tmp:
+                          path = Path(tmp)/'artifact.zip'
+                          with path.open('wb') as dest:
+                              subprocess.run(['gh','api',root+f'/actions/artifacts/{aid}/zip'],stdout=dest,check=True)
+                          if path.stat().st_size > MAX:
+                              kept += 1
+                              continue
+                          with path.open('rb') as data:
+                              digest = 'sha256:'+hashlib.file_digest(data,'sha256').hexdigest()
+                          if digest != entry['digest'] or not inspect_archive(path,rule['kind']):
+                              print(f'KEEP {aid}: archive not strictly verified as disposable {rule["kind"]}')
+                              kept += 1
+                              continue
+                          # Re-read immutable identity and digest before removal; reject changed or expired entries.
+                          latest = json.loads(api(root,f'/actions/artifacts/{aid}'))
+                          if latest.get('id') != aid or latest.get('name') != entry['name'] or latest.get('digest') != digest or not within_rule(latest,now):
+                              kept += 1
+                              continue
+                          candidates += 1
+                          if dry_run:
+                              print(f'DRY RUN: would delete disposable {rule["kind"]} artifact {aid}')
+                              continue
+                          api(root,f'/actions/artifacts/{aid}','--method','DELETE')
+                          removed += 1
+                          print(f'DELETED verified disposable {rule["kind"]} artifact {aid}')
+                  except (OSError, subprocess.CalledProcessError, KeyError, ValueError, RuntimeError):
+                      errors += 1
+                      print(f'KEEP {aid}: verification or API error')
+              print(f'Checked {len(items)}; verified eligible {candidates}; deleted {removed}; preserved {kept}; errors {errors}; dry_run={dry_run}')
+              if errors:
+                  raise SystemExit(1)
+          
+          if __name__ == '__main__':
+              run()
