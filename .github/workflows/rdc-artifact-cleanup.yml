@@ -1,5 +1,5 @@
-# RDC policy: only verified, disposable test APK/AAB (3d) and QA evidence (7d).
-# Never delete Git data, credentials, release assets, signed/unsigned Play candidates, or unknown artifacts.
+# RDC policy: only verified, disposable test APK/AAB (1d) and QA evidence (1d).
+# Never delete Git data, credentials, release assets or unique production candidates; remove Actions copies only after exact private backup verification.
 name: RDC safe artifact cleanup
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
           UTC = dt.timezone.utc
           MAX = 512 * 1024 * 1024
           # This is replaced by the repository-specific explicit allowlist in the workflow.
-          RULES = {"rdc-test-apk":{"kind":"android-test","days":3},"rdc-test-aab":{"kind":"android-test","days":3},"rdc-qa-screenshots":{"kind":"image","days":7},"rdc-qa-test-results":{"kind":"junit","days":7},"android-draft-test-results":{"kind":"junit","days":7}}
+          RULES = {"rdc-test-apk":{"kind":"android-test","days":1},"rdc-test-aab":{"kind":"android-test","days":1},"rdc-qa-screenshots":{"kind":"image","days":1},"rdc-qa-test-results":{"kind":"junit","days":1},"android-draft-test-results":{"kind":"junit","days":1}}
           SENSITIVE = re.compile(r'(?:^|[._/ -])(?:signing|keystore|upload[-_ ]?key|private[-_ ]?key|credential[s]?|secret[s]?|backup|production|prod|release|password|\.env)(?:$|[._/ -])|\.(?:jks|keystore|p12|pfx|pem|key|pkcs8|ppk|kdb|asc)$', re.I)
           TEST_APK = re.compile(r'(?:^|[._ -])(?:debug|uji|test|qa)(?:$|[._ -])', re.I)
           PRIVATE_PEM = re.compile(rb'-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----')
