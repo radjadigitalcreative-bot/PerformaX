@@ -1,0 +1,40 @@
+name: Performax Pro isolated verification
+on:
+  push:
+    branches: [performax-pro]
+    paths:
+      - 'performax-pro/**'
+      - '.github/workflows/performax-pro-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: performax-pro-check
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    defaults:
+      run:
+        working-directory: performax-pro
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: performax-pro
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+          cache-disabled: true
+      - run: gradle -p android --no-daemon assembleDebug
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install -r requirements.txt
+          python -m unittest -v
+          sed -n '/^<script>$/,/^<\/script>/p' index.html | sed '1d;$d' | node --check

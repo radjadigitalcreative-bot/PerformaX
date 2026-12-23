@@ -2,13 +2,46 @@
 <title>Performax Pro · Tim</title>
 <link rel="stylesheet" href="/leaflet.css">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#142540;font:15px/1.5 system-ui}main,header{max-width:1120px;margin:auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #d8dfea;font-weight:800;font-size:21px}b{color:#006c63}small,p{color:#50607a}small{font-size:13px}h1{letter-spacing:-1px;font-size:clamp(26px,4vw,38px);line-height:1.15;margin:12px 0}h2{font-size:18px}article,details{background:white;padding:22px;border:1px solid #dce4ec;border-radius:18px;margin:14px 0}button,a.btn,input{font:inherit;padding:12px 15px;border:1px solid #d5dfe8;border-radius:10px}button,a.btn{background:#006c63;color:white;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;border:0}button.alt{background:#e8edf5;color:#263958;font-size:14px}.remove{color:#9b3343;background:#fff1f1;font-size:13px}#map{height:420px;border-radius:14px;background:#dce8e8}#list>div,#history>div{padding:14px 0;border-bottom:1px solid #e5ebf1;overflow-wrap:anywhere}#list span{cursor:pointer;min-width:0;flex:1}#list small{display:block}form{display:flex;gap:10px;flex-wrap:wrap}input{min-width:0;flex:1 1 200px}#message{color:#a23a22}#welcome{max-width:520px;margin:9vh auto;padding:36px}summary{cursor:pointer;font-weight:600}#status{font-size:14px;color:#375778}#consent{width:18px;height:18px}label{display:block;margin:18px 0}button:disabled{opacity:.55}#error{color:#953100}@media(max-width:640px){main,header{padding:14px}article{padding:15px}#map{height:330px}}
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#142540;font:15px/1.5 system-ui}main,header{max-width:1120px;margin:auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #d8dfea;font-weight:800;font-size:21px}b{color:#006c63}small,p{color:#50607a}small{font-size:13px}h1{letter-spacing:-1px;font-size:clamp(26px,4vw,38px);line-height:1.15;margin:12px 0}h2{font-size:18px}article,details{background:white;padding:22px;border:1px solid #dce4ec;border-radius:18px;margin:14px 0}button,a.btn,input{font:inherit;padding:12px 15px;border:1px solid #d5dfe8;border-radius:10px}button,a.btn{background:#006c63;color:white;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;border:0}button.alt{background:#e8edf5;color:#263958;font-size:14px}.remove{color:#9b3343;background:#fff1f1;font-size:13px}#map{height:420px;border-radius:14px;background:#dce8e8}#list>div,#history>div{padding:14px 0;border-bottom:1px solid #e5ebf1;overflow-wrap:anywhere}#list span{cursor:pointer;min-width:0;flex:1}#list small{display:block}form{display:flex;gap:10px;flex-wrap:wrap}input{min-width:0;flex:1 1 200px}#message{color:#a23a22}#welcome{max-width:520px;margin:9vh auto;padding:36px}summary{cursor:pointer;font-weight:600}#status{font-size:14px;color:#375778}#consent{width:18px;height:18px}label{display:block;margin:18px 0}button:disabled{opacity:.55}#error{color:#953100}@media(max-width:640px){main,header{padding:14px}article{padding:15px}#map{height:330px}}
 </style>
 <header>Performax <b style="margin-right:auto">Pro</b><button id="logout" class="alt" hidden>Keluar</button></header>
 <main><div id="message" role="alert"></div>
 <article id="welcome" hidden><b>PORTAL KARYAWAN</b><h1>Selamat datang</h1><p>Gunakan akun Google pribadi yang sudah didaftarkan oleh pengelola tim.</p><a class="btn" href="/login">Masuk dengan Google</a></article>
 <section id="workspace" hidden>
 <div class="row"><h1 id="heading"></h1><span id="status"></span></div>
+<style>
+#panel textarea,#panel select{font:inherit;padding:10px;border-radius:10px;border:1px solid #ccd7df;width:100%;background:white;color:#142540}
+#panel textarea{min-height:78px}#panel form{margin-top:12px}#panel label{margin:0;display:flex;gap:8px;align-items:center}#panel input[type=checkbox]{flex:none}
+#panel .entry{border-top:1px solid #dfe7ef;padding:12px 0;overflow-wrap:anywhere;white-space:pre-line}
+#panel button{margin:4px 6px 4px 0}#panel summary{color:#006c63}dialog{border:none;border-radius:20px;max-width:90vw;color:#142540}dialog::backdrop{background:#112742aa}
+#urgent[open]{width:100vw;height:100dvh;max-width:none;max-height:none;display:grid;place-content:center;overflow-wrap:anywhere;padding:8vw;border-radius:0}
+#toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#14364a;color:white;z-index:2000;padding:14px 22px;box-shadow:0 5px 20px #14254033;border-radius:16px;width:min(90vw,460px);overflow-wrap:anywhere}
+#panel code{overflow-wrap:anywhere}#panel .chip{font-size:13px;color:#006c63}
+</style>
+<div id="panel">
+<div id="toast" hidden role="status"></div>
+<dialog id="urgent"><b>PERFORMAX PRO • MENDESAK</b><h1 id="notice"></h1><button id="ack">Saya mengerti</button></dialog>
+<details open><summary id="mailTitle">Pusat pesan</summary><div id="mail"></div></details>
+<details open><summary>Tugas dan hasil kerja</summary>
+<form id="job" data-admin><select name="uid" required></select><input name="title" required maxlength="240" placeholder="Judul tugas"><label>Tenggat WIB <input name="due" type="datetime-local" required></label><label><input type="checkbox" name="urgent"> Mendesak</label><button>Berikan tugas</button></form>
+<div id="jobs"></div></details>
+<details><summary>Jadwal cabang</summary>
+<form id="plan" data-admin><select name="uid" required></select><input name="branch" placeholder="Cabang" required><label>Masuk WIB <input name="begin" type="datetime-local" required></label><label>Pulang WIB <input name="end" type="datetime-local" required></label><button>Tambah jadwal</button></form><div id="plans"></div></details>
+<details data-admin><summary>Aturan pengingat otomatis</summary><p>Jeda dalam menit sejak kejadian. Gunakan {nama} dan {judul}. Satu pemberitahuan untuk setiap kejadian.</p><div id="rules"></div></details>
+<details data-admin><summary>Pesan karyawan dan peringatan aplikasi RDC</summary>
+<p>Pilih satu atau beberapa penerima. AI hanya menyusun draf. Periksa sebelum mengirim. Hindari memasukkan rahasia dan data pribadi.</p>
+<form id="messageForm"><select name="targets" required multiple size="4"></select>
+<textarea name="body" required maxlength="900" placeholder="Isi pesan atau fakta untuk diringkas AI"></textarea>
+<label><input name="urgent" type="checkbox"> Mendesak</label><button type="button" class="alt" id="draft">Susun draf AI</button><button>Kirim ke pilihan</button></form>
+<h2>Sumber peringatan</h2><p>Token baru menggantikan token sebelumnya. Pesan sistem langsung diteruskan ke pemilik dan penerima yang dipilih di atas.</p>
+<form id="source"><input name="app" required placeholder="Kode aplikasi RDC"><input name="template" required value="Perlu perhatian — {pesan}"><button>Buat atau rotasi token</button></form>
+<div id="sources"></div></details>
+<details><summary>Administrasi dan pengajuan</summary>
+<form id="hr"><select name="uid" data-admin></select><select id="kind" name="kind"></select>
+<textarea required name="body" placeholder="Keterangan, periode dan tanggal"></textarea><input name="amount" type="number" min="0" value="0" aria-label="Nominal atau poin"><button>Simpan</button></form><div id="cases"></div></details>
+<details><summary>Sambungkan Android</summary><p>Hanya masukkan kode ke aplikasi Performax Pro resmi pada perangkat sendiri. Berlaku satu kali selama dua menit. Sesi perangkat berlaku 12 jam.</p><button id="connect">Buat kode</button></details>
+<dialog id="keyDialog"><h2>Salin dan simpan secara privat</h2><code id="keyText"></code><p><button onclick="this.closest('dialog').close()">Tutup</button></p></dialog>
+</div>
 <div id="owner" hidden>
 <article><div class="row"><h2 id="count">Lokasi tim</h2><small id="stamp"></small></div><div id="map"></div><p>Hijau untuk lokasi baru. Abu-abu untuk posisi terakhir. Pilih nama untuk melihat titiknya.</p><div id="list"></div></article>
 <article><h2>Daftarkan karyawan</h2><form id="add"><input required placeholder="Nama lengkap" name="name" maxlength="80"><input required type="email" name="email" placeholder="Email Google"><button>Tambah karyawan</button></form></article>
@@ -29,9 +62,9 @@ async function api(path,method='GET',value){
  return r.redirected?null:r.json()
 }
 function stop(){epoch++;if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;$('consent').checked=false;$('position').textContent='Lokasi tidak dibagikan.'}
-function reset(){stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
+function reset(){document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
 function text(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
-function render(rows){
+function render(rows){staff=rows;
  layer.clearLayers();$('list').replaceChildren()
  const points=[]
  $('count').textContent=rows.filter(x=>x.status==='live').length+' lokasi baru · '+rows.length+' karyawan'
@@ -64,7 +97,7 @@ async function refresh(){
  $('shift').textContent=me.shift?'Masuk sejak '+time(me.shift.start):'Belum masuk kerja'
  $('clock').textContent=me.shift?'Akhiri shift':'Mulai shift';$('consent').disabled=!me.shift
  }
- const h=await api('history');if(i!==seq)return
+ await work();if(i!==seq)return;const h=await api('history');if(i!==seq)return
  $('history').replaceChildren(...h.map(x=>text('div',x.name+' · '+time(x.start)+' → '+(x.finish?time(x.finish):'Sedang bekerja'))))
 }
 $('clock').onclick=async()=>{let action=me.shift?'stop':'start';stop();await api('shift/'+action,'POST');await refresh()}
@@ -95,5 +128,78 @@ async function boot(){
  events.onmessage=e=>{if(e.data==='revoked'){reset();return}$('status').textContent='Terhubung';refresh()}
  events.onerror=()=>{$('status').textContent='Terputus · menunggu koneksi';layer?.clearLayers();$('list').replaceChildren();$('count').textContent='Peta dijeda'}
 }
+const labels={absent:'Belum absen',urgent:'Tugas mendesak belum selesai',offline:'Lokasi belum diperbarui',disabled:'Layanan lokasi mati',permission:'Izin lokasi hilang',report:'Laporan harian',leave:'Cuti',loan:'Pinjaman',appeal:'Banding',resign:'Pengunduran diri',overtime:'Lembur',salary:'Gaji',deduction:'Potongan',bonus:'Bonus',kpi:'Poin KPI',violation:'Pelanggaran',open:'Baru',doing:'Dikerjakan',review:'Perlu ditinjau',done:'Selesai',posted:'Tercatat',pending:'Menunggu',approved:'Disetujui',rejected:'Ditolak'}
+let staff=[],lastMail=0,staffKey='',workSeq=0,timerToast
+const fields=f=>Object.fromEntries(new FormData(f))
+const when=v=>Date.parse(v+':00+07:00')/1000
+function popup(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timerToast);timerToast=setTimeout(()=>$('toast').hidden=true,5000)}
+function showKey(key){$('keyText').textContent=key;$('keyDialog').showModal();$('keyDialog').onclose=()=>$('keyText').textContent=''}
+function action(node,title,fn){
+ const b=text('button',title);b.type='button';b.className='alt';b.onclick=async()=>{b.disabled=true;try{await fn()}finally{b.disabled=false}};node.append(b)
+}
+function entry(id,title){let d=text('div',title);d.className='entry';d.append(document.createElement('br'));$(id).append(d);return d}
+function form(id,fn){
+ $(id).onsubmit=async e=>{
+ e.preventDefault();let b=e.submitter;if(b)b.disabled=true
+ try{await fn(fields($(id)));$(id).reset();popup('Berhasil disimpan');await work()}
+ catch(err){popup(err.message)}finally{if(b)b.disabled=false}
+ }
+}
+form('job',d=>api('job','POST',{...d,due:when(d.due),urgent:!!d.urgent}))
+form('plan',d=>api('plan','POST',{...d,begin:when(d.begin),end:when(d.end)}))
+form('hr',d=>api('case','POST',{...d,uid:Number(d.uid||0)}))
+function audience(){return new FormData($('messageForm')).getAll('targets').map(Number)}
+function payload(){const d=fields($('messageForm'));return {...d,urgent:!!d.urgent,targets:audience()}}
+form('messageForm',()=>api('message','POST',payload()))
+$('draft').onclick=async()=>{if(!$('messageForm').reportValidity())return;try{$('messageForm').elements.body.value=await api('draft','POST',payload())}catch{popup('AI belum tersedia. Draf tidak dikirim.')}}
+form('source',async d=>{if(!audience().length||!d.template.includes('{pesan}'))throw Error('Pilih penerima dan gunakan {pesan}.')
+ if(!confirm('Terbitkan token baru untuk '+d.app+'?'))throw Error('Dibatalkan')
+ showKey((await api('source','POST',{...d,targets:audience()})).token)})
+$('connect').onclick=async()=>showKey((await api('link','POST')).code)
+async function work(){
+ const n=++workSeq,w=await api('work');if(n!==workSeq||$('workspace').hidden)return
+ document.querySelectorAll('[data-admin]').forEach(el=>el.hidden=!me.admin)
+ let k=JSON.stringify([me.admin,staff.map(x=>[x.id,x.name])])
+ if(k!==staffKey){
+ staffKey=k
+ for(const s of document.querySelectorAll('#panel select[name=uid],#panel select[name=targets]'))s.replaceChildren(...staff.map(x=>new Option(x.name+' • '+x.email,x.id)))
+ $('kind').replaceChildren(...(me.admin?['salary','bonus','deduction','violation','kpi']:['leave','overtime','report','loan','resign','appeal']).map(x=>new Option(labels[x],x)))
+ }
+ const who=id=>me.admin?(staff.find(x=>x.id===id)?.name||'Arsip #'+id):me.name
+ for(const id of ['jobs','cases','plans','mail','sources'])$(id).replaceChildren()
+ const unread=w.inbox.filter(x=>!x.seen)
+ $('mailTitle').textContent='Pesan • '+unread.length+' belum dibaca'
+ async function read(x){await api('read/'+x.id,'POST');await work()}
+ for(const x of w.inbox.slice(0,20)){
+ let d=entry('mail',(x.urgent?'MENDESAK • ':'')+time(x.created)+'\n'+x.body)
+ if(!x.seen)action(d,'Tandai dibaca',()=>read(x))
+ if(x.kind==='rdc'&&me.admin)action(d,'Siapkan pesan AI',()=>{$('messageForm').closest('details').open=true;$('messageForm').elements.body.value=x.body;$('messageForm').scrollIntoView()})
+ }
+ const top=unread.find(x=>x.urgent)
+ if(top&&!$('urgent').open&&top.id>lastMail){
+ $('notice').textContent=top.body;$('urgent').showModal();$('ack').onclick=async()=>{$('urgent').close();await read(top)}
+ }else if(unread[0]?.id>lastMail)popup(unread[0].body)
+ lastMail=Math.max(lastMail,w.inbox[0]?.id||0)
+ for(const j of w.jobs){
+ const d=entry('jobs',who(j.uid)+' • '+labels[j.state]+(j.urgent?' • Mendesak':'')+'\n'+j.title+'\n'+time(j.due)+(j.proof?'\n'+j.proof:''))
+ function move(a){return async()=>{let body;if(a==='submit'){let reply=prompt('Hasil kerja');if(!reply)return;body={reply,accept:true}}await api('job/'+j.id+'/'+a,'POST',body);await work()}}
+ if(me.admin&&j.state==='review'){action(d,'Setujui',move('approve'));action(d,'Kembalikan',move('return'))}
+ if(!me.admin&&j.state==='open')action(d,'Kerjakan',move('start'))
+ if(!me.admin&&j.state==='doing')action(d,'Kirim hasil',move('submit'))
+ }
+ for(const p of w.plans)entry('plans',who(p.uid)+' • '+p.branch+'\n'+time(p.begin)+' — '+time(p.end))
+ for(const x of w.cases){
+ let d=entry('cases',who(x.uid)+' • '+labels[x.kind]+' • '+labels[x.state]+'\n'+x.body+(x.amount?' • '+x.amount.toLocaleString('id-ID'):'')+'\n'+x.reply)
+ if(me.admin&&x.state==='pending')for(let accept of [true,false])action(d,accept?'Setujui':'Tolak',async()=>{let reply=prompt('Catatan keputusan');if(reply){await api('case/'+x.id,'POST',{accept,reply});await work()}})
+ }
+ for(const x of w.sources||[])entry('sources',x.app+' • '+x.targets.split(',').map(id=>who(+id)).join(', '))
+ if(!$('rules').childElementCount)for(const r of w.rules||[]){
+ const d=entry('rules',labels[r.kind]),a=document.createElement('textarea'),b=document.createElement('input'),c=document.createElement('input')
+ a.value=r.body;b.type='number';b.min=0;b.max=1440;b.value=r.minutes;c.type='checkbox';c.checked=!!r.enabled
+ d.append(a,b,' menit ',c,' Aktif ')
+ action(d,'Simpan aturan',async()=>{await api('rule','POST',{kind:r.kind,body:a.value,minutes:+b.value,enabled:c.checked});popup('Aturan tersimpan')})
+ }
+}
+
 boot()
 </script></html>

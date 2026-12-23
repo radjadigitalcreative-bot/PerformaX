@@ -60,7 +60,7 @@ def notify(uid=None):
 
 @app.middleware('http')
 async def guard(req, call_next):
-    if req.method != 'GET' and req.headers.get('origin') != origin:
+    if req.method != 'GET' and not req.url.path.startswith('/hooks/') and req.url.path != '/pair' and req.headers.get('origin') != origin:
         from fastapi.responses import Response
         return Response(status_code=403)
     res=await call_next(req)
@@ -275,3 +275,6 @@ def history(request:Request):
         u=auth(c,request)
         return [dict(r) for r in c.execute("""SELECT name,start,finish FROM shifts JOIN staff ON uid=staff.id
             WHERE uid=? OR ?=1 ORDER BY shifts.id DESC LIMIT 100""",(u['id'],u['admin']))]
+
+import operations
+operations.install(app,db,auth,notify,now,digest,cookie)

@@ -1,0 +1,101 @@
+import unittest
+from test_pro import api,browser,signin
+from operations import tick
+
+class Work(unittest.TestCase):
+    def setUp(self):
+        self.owner=browser()
+        self.a=browser()
+        self.b=browser()
+        self.phone=browser()
+        signin(self.owner,'admin@gmail.com','owner')
+        self.ids=[]
+        for client,name in [(self.a,'A'),(self.b,'B')]:
+            email=name.lower()+str(api.secrets.token_hex(6))+'@gmail.com'
+            self.assertEqual(self.owner.post('/api/staff',json=dict(name=name,email=email)).status_code,200)
+            signin(client,email,email)
+            self.ids.append(next(x['id'] for x in self.owner.get('/api/team').json() if x['email']==email))
+        self.uid=self.ids[0]
+        self.t=api.now()
+    def tearDown(self):
+        for uid in self.ids:
+            self.owner.delete('/api/staff/'+str(uid))
+    def work(self,c):
+        return c.get('/api/work').json()
+    def mail(self,c,k):
+        return [x for x in self.work(c)['inbox'] if x['kind']==k]
+    def timer(self,t):
+        with api.db(True) as db:
+            tick(db,t)
+            tick(db,t)
+    def test_shift(self):
+        self.a.post('/api/shift/start')
+        sid=self.a.get('/api/me').json()['shift']['id']
+        url='/api/location-state/'+str(sid)+'/disabled'
+        count=len(self.mail(self.owner,'disabled'))
+        self.assertEqual(self.b.post(url).status_code,409)
+        for _ in range(2):
+            self.assertEqual(self.a.post(url).status_code,200)
+        self.assertEqual(len(self.mail(self.owner,'disabled')),count+1)
+        self.a.post('/api/shift/stop')
+        self.assertEqual(self.a.post(url).status_code,409)
+        self.b.post('/api/shift/start')
+        self.timer(self.t+400)
+        self.assertTrue(self.mail(self.owner,'offline'))
+        self.assertEqual(len(self.mail(self.owner,'disabled')),count+1)
+    def test_schedule(self):
+        p=dict(uid=self.uid,begin=self.t,end=self.t+3600,branch='Kantor')
+        self.assertEqual(self.a.post('/api/plan',json=p).status_code,403)
+        self.assertEqual(self.owner.post('/api/plan',json=p).status_code,200)
+        self.assertEqual(self.owner.post('/api/plan',json=p).status_code,409)
+        self.timer(self.t+590)
+        self.assertFalse(self.mail(self.a,'absent'))
+        self.timer(self.t+600)
+        self.assertEqual(len(self.mail(self.a,'absent')),1)
+        self.assertFalse(self.mail(self.b,'absent'))
+    def test_tasks(self):
+        job=dict(uid=self.uid,title='Cek alat',urgent=True,due=self.t+7200)
+        self.assertEqual(self.owner.post('/api/job',json=job).status_code,200)
+        jid=self.work(self.a)['jobs'][0]['id']
+        path='/api/job/'+str(jid)+'/'
+        self.assertEqual(self.b.post(path+'start').status_code,404)
+        self.assertEqual(self.a.post(path+'approve').status_code,409)
+        self.assertEqual(self.a.post(path+'start').status_code,200)
+        self.timer(self.t+1000)
+        self.assertEqual(len(self.mail(self.a,'urgent')),1)
+        self.assertEqual(self.a.post(path+'submit',json=dict(reply='Berhasil',accept=True)).status_code,200)
+        self.assertEqual(self.owner.post(path+'approve').status_code,200)
+        self.assertEqual(self.work(self.a)['jobs'][0]['state'],'done')
+    def test_device(self):
+        code=self.a.post('/api/link').json()['code']
+        pair=self.phone.post('/pair',json=dict(code=code))
+        self.assertEqual(pair.status_code,200)
+        self.assertEqual(self.phone.post('/pair',json=dict(code=code)).status_code,403)
+        self.phone.cookies.set(api.cookie,pair.json()['token'])
+        self.assertEqual(self.phone.get('/api/me').status_code,200)
+        self.owner.delete('/api/staff/'+str(self.uid))
+        self.assertEqual(self.phone.get('/api/me').status_code,401)
+    def test_hr(self):
+        self.assertEqual(self.a.post('/api/case',json=dict(kind='salary',body='test')).status_code,403)
+        self.a.post('/api/case',json=dict(uid=self.ids[1],kind='leave',body='Cuti'))
+        entry=self.work(self.a)['cases'][0]
+        self.assertEqual(entry['uid'],self.uid)
+        self.assertFalse(self.work(self.b)['cases'])
+        url='/api/case/'+str(entry['id'])
+        for c,status in [(self.a,403),(self.owner,200),(self.owner,409)]:
+            self.assertEqual(c.post(url,json=dict(accept=True,reply='OK')).status_code,status)
+    def test_alert(self):
+        payload=dict(body='Lapor',targets=[self.uid])
+        self.assertEqual(self.a.post('/api/message',json=payload).status_code,403)
+        self.assertEqual(self.owner.post('/api/message',json=payload).status_code,200)
+        self.assertFalse(self.mail(self.b,'owner'))
+        self.assertEqual(self.owner.post('/api/draft',json=payload).status_code,503)
+        token=self.owner.post('/api/source',json=dict(app='demo',targets=[self.uid],template='{pesan}')).json()['token']
+        url='/hooks/demo'
+        event=dict(event='incident-42',body='Gangguan')
+        self.assertEqual(self.a.post(url,json=event).status_code,403)
+        for duplicate in [False,True]:
+            r=self.owner.post(url,json=event,headers={'Authorization':'Bearer '+token})
+            self.assertEqual(r.json()['duplicate'],duplicate)
+        self.assertEqual(len(self.mail(self.a,'rdc')),1)
+        self.assertFalse(self.mail(self.b,'rdc'))
