@@ -28,7 +28,12 @@ with sync_playwright() as pw:
     admin=page('owner',1200)
     worker=page('worker',375)
     worker.get_by_text('Mulai shift',exact=True).click()
-    worker.locator('#consent').check()
+    expect(worker.locator('#clock')).to_have_text('Akhiri shift')
+    worker.context.set_geolocation(dict(latitude=-6.1,longitude=106.1,accuracy=20))
+    with worker.expect_response(lambda r:'/api/position/' in r.url) as response:
+        worker.locator('#consent').check()
+    assert response.value.status==200, response.value.status
+    expect(worker.locator('#position')).to_contain_text('Terkirim')
     expect(admin.locator('#list')).to_contain_text('Terkini',timeout=12000)
     admin.locator('.leaflet-interactive').first.wait_for(state='attached')
     expect(worker.locator('#job')).to_be_hidden()

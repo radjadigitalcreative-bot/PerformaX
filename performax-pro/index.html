@@ -110,7 +110,7 @@ $('clock').onclick=async()=>{let action=me.shift?'stop':'start';let point
  const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:18000,maximumAge:0,enableHighAccuracy:true}))
  point={lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy,observed:p.timestamp/1000}
  }
- await api('shift/'+action,'POST',point);stop();await refresh()}
+ await api('shift/'+action,'POST',point);await refresh()}
 $('logout').onclick=async()=>{stop();await api('logout','POST');location.replace('/')}
 $('add').onsubmit=async e=>{e.preventDefault();await api('staff','POST',Object.fromEntries(new FormData(e.target)));e.target.reset();info('Karyawan terdaftar.')}
 $('consent').onchange=async e=>{
@@ -119,10 +119,16 @@ $('consent').onchange=async e=>{
  if(!navigator.geolocation){stop();info('Lokasi tidak didukung.');return}
  const run=++epoch;last=0;$('position').textContent='Mencari lokasi…'
  watch=navigator.geolocation.watchPosition(async p=>{
- if(run!==epoch||Date.now()-last<5000)return
+ if(run!==epoch||!me.shift||me.shift.id!==sid)return
+ if(p.timestamp/1000<me.shift.start||Date.now()-p.timestamp>45000){
+ if(!last)$('position').textContent='Menunggu koordinat baru setelah mulai shift…'
+ return
+ }
+ if(Date.now()-last<5000)return
  last=Date.now()
  const {latitude:lat,longitude:lon,accuracy}=p.coords
- await api(url,'POST',{lat,lon,accuracy,observed:p.timestamp/1000})
+ try{await api(url,'POST',{lat,lon,accuracy,observed:p.timestamp/1000})}
+ catch(error){if(run===epoch){last=0;$('position').textContent='Posisi belum terkirim. Menunggu pembaruan.'}return}
  if(run===epoch)$('position').textContent='Terkirim '+time(p.timestamp/1000)+' · ±'+Math.round(accuracy)+' m'
  },async err=>{if(run!==epoch)return;if(err.code===1)stop();$('position').textContent='Lokasi tidak tersedia. Cek izin dan pengaturan HP.';await api(url,'POST')},{enableHighAccuracy:true,maximumAge:0,timeout:25000})
 }
