@@ -23,10 +23,12 @@
 <dialog id="urgent"><b>PERFORMAX PRO • MENDESAK</b><h1 id="notice"></h1><button id="ack">Saya mengerti</button></dialog>
 <details open><summary id="mailTitle">Pusat pesan</summary><div id="mail"></div></details>
 <details open><summary>Tugas dan hasil kerja</summary>
-<form id="job" data-admin><select name="uid" required></select><input name="title" required maxlength="240" placeholder="Judul tugas"><label>Tenggat WIB <input name="due" type="datetime-local" required></label><label><input type="checkbox" name="urgent"> Mendesak</label><button>Berikan tugas</button></form>
-<div id="jobs"></div></details>
+<form id="job" data-admin><select name="uid" required></select><select name="days" aria-label="Frekuensi"><option value="0">Sekali</option><option value="1">Setiap hari</option><option value="7">Setiap minggu</option></select><input name="title" required maxlength="240" placeholder="Judul tugas"><label>Tenggat WIB <input name="due" type="datetime-local" required></label><label><input type="checkbox" name="urgent"> Mendesak</label><button>Berikan tugas</button></form>
+<div id="repeat"></div><div id="jobs"></div></details>
 <details><summary>Jadwal cabang</summary>
-<form id="plan" data-admin><select name="uid" required></select><input name="branch" placeholder="Cabang" required><label>Masuk WIB <input name="begin" type="datetime-local" required></label><label>Pulang WIB <input name="end" type="datetime-local" required></label><button>Tambah jadwal</button></form><div id="plans"></div></details>
+<div data-admin><p>Jika nama cabang terdaftar di bawah, absensi di jadwal tersebut memakai radius. Cabang lain tidak dibatasi GPS.</p>
+<form id="site"><input name="name" placeholder="Nama cabang" required><input type="number" step="any" name="lat" placeholder="Lintang" required><input type="number" step="any" name="lon" placeholder="Bujur" required><input type="number" name="radius" min="20" max="10000" placeholder="Radius (meter)" required><button>Simpan titik cabang</button></form>
+<div id="sites"></div></div><form id="plan" data-admin><select name="uid" required></select><input name="branch" placeholder="Cabang" required><label>Masuk WIB <input name="begin" type="datetime-local" required></label><label>Pulang WIB <input name="end" type="datetime-local" required></label><button>Tambah jadwal</button></form><div id="plans"></div></details>
 <details data-admin><summary>Aturan pengingat otomatis</summary><p>Jeda dalam menit sejak kejadian. Gunakan {nama} dan {judul}. Satu pemberitahuan untuk setiap kejadian.</p><div id="rules"></div></details>
 <details data-admin><summary>Pesan karyawan dan peringatan aplikasi RDC</summary>
 <p>Pilih satu atau beberapa penerima. AI hanya menyusun draf. Periksa sebelum mengirim. Hindari memasukkan rahasia dan data pribadi.</p>
@@ -37,8 +39,9 @@
 <form id="source"><input name="app" required placeholder="Kode aplikasi RDC"><input name="template" required value="Perlu perhatian — {pesan}"><button>Buat atau rotasi token</button></form>
 <div id="sources"></div></details>
 <details><summary>Administrasi dan pengajuan</summary>
-<form id="hr"><select name="uid" data-admin></select><select id="kind" name="kind"></select>
+<form id="hr"><select name="uid" data-admin></select><select id="kind" name="kind"></select><select name="pid" id="leavePlan" hidden></select>
 <textarea required name="body" placeholder="Keterangan, periode dan tanggal"></textarea><input name="amount" type="number" min="0" value="0" aria-label="Nominal atau poin"><button>Simpan</button></form><div id="cases"></div></details>
+<details><summary>Rekap absensi, kinerja dan gaji</summary><p>Menurut tanggal pencatatan dalam WIB. Gaji bersih dihitung dari gaji ditambah bonus dikurangi potongan yang dimasukkan pemilik.</p><form id="period"><input type="month" name="month" required><button>Tampilkan</button></form><div id="totals"></div></details>
 <details><summary>Sambungkan Android</summary><p>Hanya masukkan kode ke aplikasi Performax Pro resmi pada perangkat sendiri. Berlaku satu kali selama dua menit. Sesi perangkat berlaku 12 jam.</p><button id="connect">Buat kode</button></details>
 <dialog id="keyDialog"><h2>Salin dan simpan secara privat</h2><code id="keyText"></code><p><button onclick="this.closest('dialog').close()">Tutup</button></p></dialog>
 </div>
@@ -58,6 +61,7 @@ function info(s){$('message').textContent=s}
 async function api(path,method='GET',value){
  const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})
  if(r.status===401){reset();throw Error('Silakan masuk dengan akun yang aktif.')}
+ if(!r.ok){let e=await r.json().catch(()=>({}));if(typeof e.detail==='string'&&e.detail!=='Conflict')throw Error(e.detail)}
  if(!r.ok)throw Error(r.status===409?'Data sudah ada atau sudah berubah. Periksa kembali.':'Permintaan gagal. Periksa data dan koneksi.')
  return r.redirected?null:r.json()
 }
@@ -100,7 +104,13 @@ async function refresh(){
  await work();if(i!==seq)return;const h=await api('history');if(i!==seq)return
  $('history').replaceChildren(...h.map(x=>text('div',x.name+' · '+time(x.start)+' → '+(x.finish?time(x.finish):'Sedang bekerja'))))
 }
-$('clock').onclick=async()=>{let action=me.shift?'stop':'start';stop();await api('shift/'+action,'POST');await refresh()}
+$('clock').onclick=async()=>{let action=me.shift?'stop':'start';let point
+ if(action==='start'&&needsGPS){
+ if(!confirm('Periksa lokasi satu kali untuk absensi di cabang ini?'))return
+ const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:18000,maximumAge:0,enableHighAccuracy:true}))
+ point={lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy,observed:p.timestamp/1000}
+ }
+ await api('shift/'+action,'POST',point);stop();await refresh()}
 $('logout').onclick=async()=>{stop();await api('logout','POST');location.replace('/')}
 $('add').onsubmit=async e=>{e.preventDefault();await api('staff','POST',Object.fromEntries(new FormData(e.target)));e.target.reset();info('Karyawan terdaftar.')}
 $('consent').onchange=async e=>{
@@ -122,6 +132,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 async function boot(){
  if(location.search)info('Akun ditolak. Periksa email terdaftar dan izin Google.')
  const r=await fetch('/api/me');if(r.status===401){reset();return}
+ if(!r.ok){let e=await r.json().catch(()=>({}));if(typeof e.detail==='string'&&e.detail!=='Conflict')throw Error(e.detail)}
  if(!r.ok)throw Error('Layanan belum siap.')
  $('workspace').hidden=$('logout').hidden=false
  events=new EventSource('/api/events')
@@ -129,7 +140,7 @@ async function boot(){
  events.onerror=()=>{$('status').textContent='Terputus · menunggu koneksi';layer?.clearLayers();$('list').replaceChildren();$('count').textContent='Peta dijeda'}
 }
 const labels={absent:'Belum absen',urgent:'Tugas mendesak belum selesai',offline:'Lokasi belum diperbarui',disabled:'Layanan lokasi mati',permission:'Izin lokasi hilang',report:'Laporan harian',leave:'Cuti',loan:'Pinjaman',appeal:'Banding',resign:'Pengunduran diri',overtime:'Lembur',salary:'Gaji',deduction:'Potongan',bonus:'Bonus',kpi:'Poin KPI',violation:'Pelanggaran',open:'Baru',doing:'Dikerjakan',review:'Perlu ditinjau',done:'Selesai',posted:'Tercatat',pending:'Menunggu',approved:'Disetujui',rejected:'Ditolak'}
-let staff=[],lastMail=0,staffKey='',workSeq=0,timerToast
+let needsGPS=false,staff=[],lastMail=0,staffKey='',workSeq=0,timerToast
 const fields=f=>Object.fromEntries(new FormData(f))
 const when=v=>Date.parse(v+':00+07:00')/1000
 function popup(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timerToast);timerToast=setTimeout(()=>$('toast').hidden=true,5000)}
@@ -145,7 +156,17 @@ function form(id,fn){
  catch(err){popup(err.message)}finally{if(b)b.disabled=false}
  }
 }
-form('job',d=>api('job','POST',{...d,due:when(d.due),urgent:!!d.urgent}))
+form('site',d=>api('site','POST',d))
+$('kind').onchange=()=>{$('leavePlan').hidden=$('kind').value!=='leave'}
+$('period').onsubmit=async e=>{
+ e.preventDefault();let month=fields($('period')).month,begin=when(month+'-01T00:00')
+ let d=new Date(begin*1000+7*3600000);d.setUTCMonth(d.getUTCMonth()+1)
+ let end=d.getTime()/1000-25200
+ let rows=await api('summary?begin='+begin+'&end='+end)
+ $('totals').replaceChildren()
+ for(const x of rows)entry('totals',x.name+' • '+x.attendance+' shift • '+x.done+' tugas selesai • KPI '+x.kpi+'\nGaji '+x.salary.toLocaleString('id-ID')+' + bonus '+x.bonus.toLocaleString('id-ID')+' − potongan '+x.deduction.toLocaleString('id-ID')+' = Rp'+(x.salary+x.bonus-x.deduction).toLocaleString('id-ID'))
+}
+form('job',d=>api('job','POST',{...d,days:+d.days,due:when(d.due),urgent:!!d.urgent}))
 form('plan',d=>api('plan','POST',{...d,begin:when(d.begin),end:when(d.end)}))
 form('hr',d=>api('case','POST',{...d,uid:Number(d.uid||0)}))
 function audience(){return new FormData($('messageForm')).getAll('targets').map(Number)}
@@ -166,7 +187,12 @@ async function work(){
  $('kind').replaceChildren(...(me.admin?['salary','bonus','deduction','violation','kpi']:['leave','overtime','report','loan','resign','appeal']).map(x=>new Option(labels[x],x)))
  }
  const who=id=>me.admin?(staff.find(x=>x.id===id)?.name||'Arsip #'+id):me.name
- for(const id of ['jobs','cases','plans','mail','sources'])$(id).replaceChildren()
+ needsGPS=w.plans.some(p=>w.zones.includes(p.branch)&&p.begin<=Date.now()/1000&&p.end>Date.now()/1000)
+ const saved=$('leavePlan').value
+ $('leavePlan').replaceChildren(new Option('Pilih jadwal cuti','0'),...w.plans.filter(p=>p.end>Date.now()/1000).map(p=>new Option('#'+p.id+' '+p.branch+' '+time(p.begin),p.id)))
+ if(saved&&[...$('leavePlan').options].some(o=>o.value===saved))$('leavePlan').value=saved
+ $('kind').onchange()
+ for(const id of ['sites','repeat','jobs','cases','plans','mail','sources'])$(id).replaceChildren()
  const unread=w.inbox.filter(x=>!x.seen)
  $('mailTitle').textContent='Pesan • '+unread.length+' belum dibaca'
  async function read(x){await api('read/'+x.id,'POST');await work()}
@@ -187,7 +213,12 @@ async function work(){
  if(!me.admin&&j.state==='open')action(d,'Kerjakan',move('start'))
  if(!me.admin&&j.state==='doing')action(d,'Kirim hasil',move('submit'))
  }
- for(const p of w.plans)entry('plans',who(p.uid)+' • '+p.branch+'\n'+time(p.begin)+' — '+time(p.end))
+ for(const site of w.sites||[])entry('sites',site.name+' • '+site.radius+' m • '+site.lat+', '+site.lon)
+ for(const r of w.recurring||[]){
+ const el=entry('repeat',who(r.uid)+' • '+r.title+' • setiap '+r.days+' hari')
+ action(el,'Hentikan pengulangan',async()=>{await api('recurring/'+r.id,'DELETE');await work()})
+ }
+ for(const p of w.plans)entry('plans','#'+p.id+' • '+who(p.uid)+' • '+p.branch+'\n'+time(p.begin)+' — '+time(p.end))
  for(const x of w.cases){
  let d=entry('cases',who(x.uid)+' • '+labels[x.kind]+' • '+labels[x.state]+'\n'+x.body+(x.amount?' • '+x.amount.toLocaleString('id-ID'):'')+'\n'+x.reply)
  if(me.admin&&x.state==='pending')for(let accept of [true,false])action(d,accept?'Setujui':'Tolak',async()=>{let reply=prompt('Catatan keputusan');if(reply){await api('case/'+x.id,'POST',{accept,reply});await work()}})

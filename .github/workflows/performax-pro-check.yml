@@ -38,3 +38,9 @@ jobs:
           pip install -r requirements.txt
           python -m unittest -v
           sed -n '/^<script>$/,/^<\/script>/p' index.html | sed '1d;$d' | node --check
+      - name: Check web interface on synthetic data
+        run: |
+          pip install playwright
+          npm install --ignore-scripts --no-save --no-audit leaflet@1.9.4
+          export PRO_LEAFLET="$PWD/node_modules/leaflet/dist"
+          python browser_check.py

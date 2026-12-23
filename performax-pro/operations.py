@@ -1,5 +1,5 @@
 """Single-worker operations. All recipients are resolved on the server."""
-import asyncio, contextlib, logging, os, secrets, time
+import math, asyncio, contextlib, logging, os, secrets, time
 from typing import Literal
 import httpx
 from fastapi import Request, HTTPException
@@ -13,6 +13,9 @@ templates = {
  'permission': ('Izin lokasi {nama} tidak tersedia.', 0),
 }
 schema="""
+CREATE TABLE IF NOT EXISTS leave_plan(cid INTEGER PRIMARY KEY,pid INTEGER);
+CREATE TABLE IF NOT EXISTS sites(name TEXT PRIMARY KEY,lat REAL,lon REAL,radius INTEGER);
+CREATE TABLE IF NOT EXISTS recurring(id INTEGER PRIMARY KEY,uid INTEGER,title TEXT,urgent INTEGER,due INTEGER,days INTEGER);
 CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY,uid INTEGER,begin INTEGER,end INTEGER,branch TEXT,UNIQUE(uid,begin));
 CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,uid INTEGER,title TEXT,urgent INTEGER,due INTEGER,created INTEGER,state TEXT DEFAULT 'open',proof TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY,uid INTEGER,kind TEXT,body TEXT,urgent INTEGER,created INTEGER,seen INTEGER DEFAULT 0,tag TEXT,UNIQUE(uid,tag));
@@ -30,7 +33,32 @@ class Plan(BaseModel):
     begin:int=Field(gt=0,lt=4102444800)
     end:int=Field(gt=0,lt=4102444800)
     branch:str=Field(min_length=1,max_length=90)
+class Site(BaseModel):
+    name:str=Field(min_length=1,max_length=90)
+    lat:float=Field(ge=-90,le=90)
+    lon:float=Field(ge=-180,le=180)
+    radius:int=Field(ge=20,le=10000)
+
+def attendance(c,uid,t,fix):
+    p=c.execute('SELECT * FROM plans WHERE uid=? AND begin<=? AND end>?',(uid,t,t)).fetchone()
+    if not p:
+        return
+    if c.execute("SELECT 1 FROM leave_plan JOIN cases ON cid=cases.id WHERE pid=? AND state='approved'",(p['id'],)).fetchone():
+        raise HTTPException(409,'Cuti disetujui untuk jadwal ini')
+    site=c.execute('SELECT * FROM sites WHERE name=?',(p['branch'],)).fetchone()
+    if not site:
+        return
+    if not fix or not -5<=t-fix.observed<=45:
+        raise HTTPException(422,'Diperlukan posisi baru')
+    lat,lon=map(math.radians,(fix.lat,fix.lon))
+    a,b=map(math.radians,(site['lat'],site['lon']))
+    hav=math.sin((lat-a)/2)**2+math.cos(lat)*math.cos(a)*math.sin((lon-b)/2)**2
+    distance=12742000*math.asin(math.sqrt(max(0,min(1,hav))))
+    if distance+fix.accuracy>site['radius']:
+        raise HTTPException(422,'Posisi atau akurasi di luar radius cabang')
+
 class Job(BaseModel):
+    days:Literal[0,1,7]=0
     uid:int
     title:str=Field(min_length=1,max_length=240)
     urgent:bool
@@ -52,6 +80,7 @@ class Incident(BaseModel):
     event:str=Field(pattern='^[a-zA-Z0-9._-]{1,90}$')
     body:str=Field(min_length=1,max_length=400)
 class Case(BaseModel):
+    pid:int=0
     uid:int=0
     kind:Literal['leave','overtime','resign','loan','report','appeal','salary','bonus','deduction','violation','kpi']
     body:str=Field(min_length=1,max_length=500)
@@ -83,8 +112,18 @@ def remind(c,kind,user,key,age,title=''):
         send(c,target,kind,body,kind=='urgent',kind+':'+str(key))
 
 def tick(c,t):
+    for j in c.execute("""SELECT r.* FROM recurring r JOIN staff s ON r.uid=s.id
+      WHERE s.active=1 AND r.due-r.days*86400<=?""",(t,)).fetchall():
+        period=86400*j['days']
+        due=j['due']+max(0,(t-j['due'])//period+1)*period
+        c.execute('INSERT INTO jobs(uid,title,urgent,due,created) VALUES(?,?,?,?,?)',
+                  (j['uid'],j['title'],j['urgent'],due,t))
+        c.execute('UPDATE recurring SET due=? WHERE id=?',(due+period,j['id']))
+        send(c,j['uid'],'task',j['title'],j['urgent'])
     for r in c.execute("""SELECT p.*,name FROM plans p JOIN staff s ON s.id=p.uid
       WHERE active=1 AND begin<=? AND end>? AND NOT EXISTS
+      (SELECT 1 FROM leave_plan l JOIN cases a ON l.cid=a.id WHERE l.pid=p.id AND a.state='approved')
+      AND NOT EXISTS
       (SELECT 1 FROM shifts x WHERE x.uid=p.uid AND x.start<p.end AND (x.finish IS NULL OR x.finish>p.begin))""",(t,t)):
         remind(c,'absent',r,r['id'],t-r['begin'])
     for r in c.execute("""SELECT j.*,name FROM jobs j JOIN staff s ON s.id=j.uid
@@ -147,7 +186,10 @@ def install(app,db,auth,notify,now,digest,cookie):
                 scope='uid=?' if table=='inbox' or not u['admin'] else '1=?'
                 arg=u['id'] if scope=='uid=?' else 1
                 out[table]=[dict(r) for r in c.execute('SELECT * FROM '+table+' WHERE '+scope+' ORDER BY id DESC LIMIT 100',(arg,))]
+            out['zones']=[r[0] for r in c.execute('SELECT name FROM sites')]
             if u['admin']:
+                out['sites']=[dict(r) for r in c.execute('SELECT * FROM sites')]
+                out['recurring']=[dict(r) for r in c.execute('SELECT * FROM recurring')]
                 out['rules']=[dict(r) for r in c.execute('SELECT * FROM rules')]
                 out['sources']=[dict(r) for r in c.execute('SELECT app,targets,template FROM sources')]
             return out
@@ -184,6 +226,9 @@ def install(app,db,auth,notify,now,digest,cookie):
                 raise HTTPException(422)
             c.execute('INSERT INTO jobs(uid,title,urgent,due,created) VALUES(?,?,?,?,?)',
                       (data.uid,data.title,data.urgent,data.due,now()))
+            if data.days:
+                c.execute('INSERT INTO recurring(uid,title,urgent,due,days) VALUES(?,?,?,?,?)',
+                          (data.uid,data.title,data.urgent,data.due+86400*data.days,data.days))
             send(c,data.uid,'task',data.title,data.urgent)
         return True
 
@@ -214,7 +259,14 @@ def install(app,db,auth,notify,now,digest,cookie):
             valid(c,uid)
             c.execute('INSERT INTO cases(uid,kind,body,amount,created,state) VALUES(?,?,?,?,?,?)',
                       (uid,data.kind,data.body,data.amount,now(),'posted' if u['admin'] else 'pending'))
-            send(c,uid if u['admin'] else owner(c),'hr','Ada catatan HR baru. Buka menu administrasi.')
+            if data.kind=='leave':
+                plan=c.execute('SELECT * FROM plans WHERE uid=? AND id=? AND end>?',(uid,data.pid,now())).fetchone()
+                if not plan:
+                    raise HTTPException(422,'Pilih jadwal cuti')
+                c.execute('INSERT INTO leave_plan VALUES(last_insert_rowid(),?)',(data.pid,))
+                c.execute("UPDATE cases SET body=? WHERE id=(SELECT max(id) FROM cases)",
+                          ('Shift #'+str(data.pid)+' '+plan['branch']+' • '+data.body,))
+            send(c,uid if u['admin'] else owner(c),'hr' ,'Ada catatan HR baru. Buka menu administrasi.')
         return True
 
     @app.post('/api/case/{cid}')
@@ -344,3 +396,36 @@ def install(app,db,auth,notify,now,digest,cookie):
             c.execute('DELETE FROM devices WHERE session=?',(key,))
             c.execute('DELETE FROM sessions WHERE token=?',(key,))
         return True
+
+    @app.post('/api/site')
+    async def site(data:Site,request:Request):
+        with db(True) as c:
+            auth(c,request,True)
+            c.execute('INSERT OR REPLACE INTO sites VALUES(?,?,?,?)',(data.name,data.lat,data.lon,data.radius))
+        notify()
+        return True
+
+    @app.delete('/api/recurring/{rid}')
+    async def cancel(rid:int,request:Request):
+        with db(True) as c:
+            auth(c,request,True)
+            c.execute('DELETE FROM recurring WHERE id=?',(rid,))
+        return True
+
+    @app.get('/api/summary')
+    def summary(request:Request,begin:int,end:int):
+        if not 0<=begin<end<=4102444800 or end-begin>366*86400:
+            raise HTTPException(422)
+        with db() as c:
+            u=auth(c,request)
+            return [dict(r) for r in c.execute('''
+                SELECT s.id,s.name,
+                sum(CASE WHEN kind='salary' THEN amount ELSE 0 END) salary,
+                sum(CASE WHEN kind='bonus' THEN amount ELSE 0 END) bonus,
+                sum(CASE WHEN kind='deduction' THEN amount ELSE 0 END) deduction,
+                sum(CASE WHEN kind='kpi' THEN amount ELSE 0 END) kpi,
+                (SELECT count(*) FROM jobs WHERE uid=s.id AND state='done' AND created>=? AND created<?) done,
+                (SELECT count(*) FROM shifts WHERE uid=s.id AND start>=? AND start<?) attendance
+                FROM staff s LEFT JOIN cases c ON s.id=c.uid AND c.created>=? AND c.created<? AND c.state='posted'
+                WHERE s.admin=0 AND (s.id=? OR ?=1) GROUP BY s.id ORDER BY kpi DESC,s.name
+                ''',(begin,end,begin,end,begin,end,u['id'],u['admin']))]

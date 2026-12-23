@@ -1,4 +1,5 @@
 # Audit kode PerformaX 7.2.7-pxn
+> Catatan historis. Status Pro di bawah menggambarkan pilot pertama. Perkembangan selanjutnya tercatat di [RELEASE.md](RELEASE.md).
 
 [Sumber tetap](https://github.com/radjadigitalcreative-bot/PerformaX/tree/9c9b39b845c0177d1aa7ed4f69ccc0535b24db15). Audit statis Android dan kontrak backend. Versi terpasang, data, trafik, konfigurasi akses produksi dan perilaku perangkat belum diuji. Daftar otomatis mencakup berkas layar dan deklarasi fungsi publik repository. Satu berkas bisa berisi beberapa fitur atau hanya komponen.
 

@@ -184,13 +184,20 @@ async def revoke(uid:int,request:Request):
     notify(uid)
     return True
 
+class Fix(BaseModel):
+    lat:float=Field(ge=-90,le=90)
+    lon:float=Field(ge=-180,le=180)
+    accuracy:float=Field(gt=0,le=100000)
+    observed:float=Field(gt=0,allow_inf_nan=False)
+
 @app.post('/api/shift/{action}')
-async def shift(action:str,request:Request):
+async def shift(action:str,request:Request,fix:Fix|None=None):
     with db(True) as c:
         u=auth(c,request)
         if u['admin']:
             raise HTTPException(403)
         if action=='start':
+            operations.attendance(c,u['id'],now(),fix)
             if not c.execute('INSERT OR IGNORE INTO shifts(uid,start) VALUES(?,?)',(u['id'],now())).rowcount:
                 raise HTTPException(409)
         elif action=='stop':
@@ -199,12 +206,6 @@ async def shift(action:str,request:Request):
             raise HTTPException(404)
     notify(u['id'])
     return True
-
-class Fix(BaseModel):
-    lat:float=Field(ge=-90,le=90)
-    lon:float=Field(ge=-180,le=180)
-    accuracy:float=Field(gt=0,le=100000)
-    observed:float=Field(gt=0,allow_inf_nan=False)
 
 @app.post('/api/position/{sid}')
 async def position(sid:int, request:Request, fix:Fix|None=None):
@@ -263,11 +264,11 @@ async def events(request:Request):
 
 @app.get('/leaflet.js')
 def leaflet():
-    return FileResponse('/usr/share/javascript/leaflet/leaflet.js')
+    return FileResponse(Path(os.environ.get('PRO_LEAFLET','/usr/share/javascript/leaflet')) / 'leaflet.js')
 
 @app.get('/leaflet.css')
 def styles():
-    return FileResponse('/usr/share/javascript/leaflet/leaflet.css')
+    return FileResponse(Path(os.environ.get('PRO_LEAFLET','/usr/share/javascript/leaflet')) / 'leaflet.css')
 
 @app.get('/api/history')
 def history(request:Request):

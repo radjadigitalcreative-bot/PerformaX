@@ -1,4 +1,5 @@
 # Performax Pro · pilot web
+> Untuk fitur tambahan, konfigurasi notifikasi, dan status pengujian baca [RELEASE.md](RELEASE.md).
 
 Jalankan hanya folder ini sebagai aplikasi terpisah. Folder Android, database, dan fungsi di luar folder ini adalah milik versi lama. Jangan jalankan skrip rilis lama. Tidak ada sinkronisasi, impor akun, atau perubahan data produksi.
 

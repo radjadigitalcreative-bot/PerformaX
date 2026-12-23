@@ -77,13 +77,18 @@ class Work(unittest.TestCase):
         self.assertEqual(self.phone.get('/api/me').status_code,401)
     def test_hr(self):
         self.assertEqual(self.a.post('/api/case',json=dict(kind='salary',body='test')).status_code,403)
-        self.a.post('/api/case',json=dict(uid=self.ids[1],kind='leave',body='Cuti'))
+        self.owner.post('/api/plan',json=dict(uid=self.uid,begin=self.t,end=self.t+3600,branch='Pusat'))
+        pid=self.work(self.a)['plans'][0]['id']
+        self.a.post('/api/case',json=dict(uid=self.ids[1],kind='leave',body='Cuti',pid=pid))
         entry=self.work(self.a)['cases'][0]
         self.assertEqual(entry['uid'],self.uid)
         self.assertFalse(self.work(self.b)['cases'])
         url='/api/case/'+str(entry['id'])
         for c,status in [(self.a,403),(self.owner,200),(self.owner,409)]:
             self.assertEqual(c.post(url,json=dict(accept=True,reply='OK')).status_code,status)
+        self.timer(self.t+620)
+        self.assertFalse(self.mail(self.a,'absent'))
+        self.assertEqual(self.a.post('/api/shift/start').status_code,409)
     def test_alert(self):
         payload=dict(body='Lapor',targets=[self.uid])
         self.assertEqual(self.a.post('/api/message',json=payload).status_code,403)
@@ -99,3 +104,21 @@ class Work(unittest.TestCase):
             self.assertEqual(r.json()['duplicate'],duplicate)
         self.assertEqual(len(self.mail(self.a,'rdc')),1)
         self.assertFalse(self.mail(self.b,'rdc'))
+    def test_zone(self):
+        self.owner.post('/api/site',json=dict(name='GPS',lat=1,lon=2,radius=100))
+        self.owner.post('/api/plan',json=dict(uid=self.uid,begin=self.t,end=self.t+3600,branch='GPS'))
+        for lat,status in [(2,422),(1,200)]:
+            self.assertEqual(self.a.post('/api/shift/start',json=dict(lat=lat,lon=2,accuracy=10,observed=api.time.time())).status_code,status)
+    def test_repeat(self):
+        job=dict(uid=self.uid,title='Stock',urgent=False,due=self.t+7200,days=1)
+        self.assertEqual(self.owner.post('/api/job',json=job).status_code,200)
+        self.timer(self.t+7300)
+        self.assertEqual(len(self.work(self.a)['jobs']),2)
+    def test_summary(self):
+        for kind,value in [('salary',100),('bonus',15),('deduction',6)]:
+            self.owner.post('/api/case',json=dict(kind=kind,uid=self.uid,body='Test',amount=value))
+        url='/api/summary?begin='+str(self.t-1)+'&end='+str(self.t+100)
+        data=self.a.get(url).json()
+        self.assertEqual(len(data),1)
+        self.assertEqual(data[0]['bonus'],15)
+        self.assertEqual(self.b.get(url).json()[0]['salary'],0)

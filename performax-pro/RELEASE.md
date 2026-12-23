@@ -21,3 +21,7 @@ Untuk draf AI isi PRO_AI_URL (endpoint HTTPS chat completions), PRO_AI_KEY dan P
 ## Pengujian rilis tersisa
 
 Uji autentikasi Google nyata, dua HP, token FCM, layar terkunci, jaringan putus, pergantian shift, pencabutan izin, pembaruan token, pengakhiran sesi dan cadangan. Siapkan pembatasan laju, pemantauan backlog, retensi data, persetujuan privasi, kebijakan shift terlupa, dan pengujian pemulihan. Layanan Android dapat dihentikan sistem sehingga peringatan data lama menjadi cadangan. Periksa ulang hak akses untuk multi-cabang. Daftar menampilkan maksimum 100 catatan terbaru per kelompok. Tidak ada kalkulasi gaji otomatis. Lihat AUDIT.md untuk fitur lama yang masih perlu dipindahkan.
+
+## Cakupan tahap kedua
+
+Pemilik dapat menambah titik dan radius cabang. Pemeriksaan koordinat tunggal berlaku saat masuk pada jadwal aktif yang nama cabangnya cocok. Shift tanpa jadwal atau tanpa titik terdaftar masih diizinkan. Akurasi ditambahkan ke jarak untuk validasi konservatif. Ini belum melindungi dari GPS palsu. Cuti yang sudah disetujui pada jadwal itu meniadakan pengingat absen. Tugas harian atau mingguan dibuka setelah tenggat siklus sebelumnya, tanpa menumpuk periode yang sudah lewat. Rekap bulanan memakai tanggal catatan WIB untuk gaji, bonus, potongan, KPI, jumlah shift dan tugas yang dibuat pada periode tersebut dan selesai. Pengajuan pinjaman tidak otomatis memotong gaji. Lakukan rekonsiliasi manual sebelum pembayaran.
