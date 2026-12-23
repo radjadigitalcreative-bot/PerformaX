@@ -1,0 +1,277 @@
+"""Performax Pro • single-site pilot, one ASGI worker."""
+import asyncio, hashlib, os, secrets, sqlite3, time
+from contextlib import contextmanager
+from urllib.parse import urlencode
+from pathlib import Path
+
+import httpx, jwt
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+origin = os.environ['PRO_ORIGIN'].rstrip('/')
+client = os.environ['GOOGLE_CLIENT_ID']
+secret = os.environ['GOOGLE_CLIENT_SECRET']
+path = os.environ['PRO_DB']
+callback = origin + '/callback'
+keys = jwt.PyJWKClient('https://www.googleapis.com/oauth2/v3/certs',timeout=6)
+cookie = '__Host-pro'
+listeners = {}
+
+def now():
+    return int(time.time())
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+@contextmanager
+def db(write=False):
+    c=sqlite3.connect(path, timeout=4)
+    c.row_factory=sqlite3.Row
+    try:
+        if write:
+            c.execute('BEGIN IMMEDIATE')
+        yield c
+        c.commit()
+    finally:
+        c.close()
+
+with db() as c:
+    c.executescript("""
+    PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS staff(
+      id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, admin INTEGER DEFAULT 0,
+      active INTEGER DEFAULT 1, sub TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, uid INTEGER, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS challenges(state TEXT PRIMARY KEY, expires INTEGER);
+    CREATE TABLE IF NOT EXISTS shifts(id INTEGER PRIMARY KEY, uid INTEGER, start INTEGER,
+      finish INTEGER, lat REAL, lon REAL, accuracy REAL, observed REAL, status TEXT DEFAULT 'waiting');
+    CREATE UNIQUE INDEX IF NOT EXISTS one_shift ON shifts(uid) WHERE finish IS NULL;
+    """)
+    if not c.execute('SELECT 1 FROM staff LIMIT 1').fetchone():
+        c.execute('INSERT INTO staff(email,name,admin) VALUES(?,?,1)',
+                  (os.environ['PRO_OWNER'].lower().strip(),'Pemilik'))
+
+def notify(uid=None):
+    for event, (employee, admin) in listeners.items():
+        if admin or uid == employee:
+            event.set()
+
+@app.middleware('http')
+async def guard(req, call_next):
+    if req.method != 'GET' and req.headers.get('origin') != origin:
+        from fastapi.responses import Response
+        return Response(status_code=403)
+    res=await call_next(req)
+    res.headers.update({'Cache-Control':'no-store','X-Frame-Options':'DENY',
+                        'Referrer-Policy':'strict-origin','Permissions-Policy':'geolocation=(self)',
+                        'X-Content-Type-Options':'nosniff'})
+    return res
+
+@app.get('/')
+def index():
+    return FileResponse(Path(__file__).with_name('index.html'))
+
+@app.get('/login')
+def login():
+    state=secrets.token_urlsafe(32)
+    with db(True) as c:
+        c.execute('DELETE FROM challenges WHERE expires<=?',(now(),))
+        c.execute('INSERT INTO challenges VALUES(?,?)',(digest(state),now()+300))
+    res=RedirectResponse('https://accounts.google.com/o/oauth2/v2/auth?'+urlencode(dict(
+        response_type='code',scope='openid email',client_id=client,redirect_uri=callback,
+        state=state,nonce=digest(state),prompt='select_account')))
+    res.set_cookie('__Host-state',state,secure=True,httponly=True,samesite='lax',max_age=300)
+    return res
+
+def identity(code,state):
+    r=httpx.post('https://oauth2.googleapis.com/token',data=dict(code=code,client_id=client,
+        client_secret=secret,redirect_uri=callback,grant_type='authorization_code'),timeout=8)
+    r.raise_for_status()
+    token=r.json()['id_token']
+    claims=jwt.decode(token,keys.get_signing_key_from_jwt(token).key,algorithms=['RS256'],
+        audience=client,issuer=['https://accounts.google.com','accounts.google.com'],
+        options={'require':['exp','iat','sub','email','nonce']})
+    if claims['nonce']!=digest(state) or claims.get('email_verified') is not True:
+        raise ValueError()
+    if not claims['email'].lower().endswith('@gmail.com') and not claims.get('hd'):
+        raise ValueError()
+    return claims['email'].lower(),claims['sub']
+
+@app.get('/callback')
+def complete(request:Request, state:str='',code:str=''):
+    denied=RedirectResponse('/?denied')
+    if not code or not state or state!=request.cookies.get('__Host-state'):
+        return denied
+    with db(True) as c:
+        if not c.execute('DELETE FROM challenges WHERE state=? AND expires>?',(digest(state),now())).rowcount:
+            return denied
+    try:
+        email,sub=identity(code,state)
+    except (jwt.PyJWTError,ValueError,KeyError,httpx.HTTPError):
+        return denied
+    with db(True) as c:
+        user=c.execute('SELECT * FROM staff WHERE email=? AND active=1',(email,)).fetchone()
+        if not user or user['sub'] not in (None,sub):
+            return denied
+        try:
+            c.execute('UPDATE staff SET sub=? WHERE id=?',(sub,user['id']))
+        except sqlite3.IntegrityError:
+            return denied
+        token=secrets.token_urlsafe(32)
+        c.execute('DELETE FROM sessions WHERE expires<=?',(now(),))
+        c.execute('INSERT INTO sessions VALUES(?,?,?)',(digest(token),user['id'],now()+43200))
+    res=RedirectResponse('/')
+    res.delete_cookie('__Host-state',secure=True)
+    res.set_cookie(cookie,token,max_age=43200,secure=True,httponly=True,samesite='lax')
+    return res
+
+def auth(c,req,admin=False):
+    row=c.execute("""SELECT staff.* FROM staff JOIN sessions ON uid=id
+      WHERE token=? AND expires>? AND active=1""",(digest(req.cookies.get(cookie,'')),now())).fetchone()
+    if not row:
+        raise HTTPException(401)
+    if admin and not row['admin']:
+        raise HTTPException(403)
+    return row
+
+def finish(c,uid):
+    c.execute("""UPDATE shifts SET finish=?,lat=NULL,lon=NULL,accuracy=NULL,observed=NULL,
+        status='ended' WHERE uid=? AND finish IS NULL""",(now(),uid))
+
+@app.get('/api/me')
+def me(request:Request):
+    with db() as c:
+        u=auth(c,request)
+        s=c.execute('SELECT id,start FROM shifts WHERE uid=? AND finish IS NULL',(u['id'],)).fetchone()
+        return dict(name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
+
+@app.post('/api/logout')
+async def logout(request:Request):
+    with db(True) as c:
+        u=auth(c,request)
+        finish(c,u['id'])
+        c.execute('DELETE FROM sessions WHERE token=?',(digest(request.cookies[cookie]),))
+    notify(u['id'])
+    res=RedirectResponse('/',303)
+    res.delete_cookie(cookie,secure=True)
+    return res
+
+class Employee(BaseModel):
+    email:str=Field(pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$',max_length=254)
+    name:str=Field(min_length=1,max_length=80)
+
+@app.post('/api/staff')
+async def add(request:Request,data:Employee):
+    with db(True) as c:
+        auth(c,request,True)
+        try:
+            c.execute('INSERT INTO staff(name,email) VALUES(?,?)',(data.name.strip(),data.email.lower()))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409)
+    notify()
+    return True
+
+@app.delete('/api/staff/{uid}')
+async def revoke(uid:int,request:Request):
+    with db(True) as c:
+        auth(c,request,True)
+        if not c.execute('UPDATE staff SET active=0 WHERE id=? AND admin=0 AND active=1',(uid,)).rowcount:
+            raise HTTPException(404)
+        finish(c,uid)
+        c.execute('DELETE FROM sessions WHERE uid=?',(uid,))
+    notify(uid)
+    return True
+
+@app.post('/api/shift/{action}')
+async def shift(action:str,request:Request):
+    with db(True) as c:
+        u=auth(c,request)
+        if u['admin']:
+            raise HTTPException(403)
+        if action=='start':
+            if not c.execute('INSERT OR IGNORE INTO shifts(uid,start) VALUES(?,?)',(u['id'],now())).rowcount:
+                raise HTTPException(409)
+        elif action=='stop':
+            finish(c,u['id'])
+        else:
+            raise HTTPException(404)
+    notify(u['id'])
+    return True
+
+class Fix(BaseModel):
+    lat:float=Field(ge=-90,le=90)
+    lon:float=Field(ge=-180,le=180)
+    accuracy:float=Field(gt=0,le=100000)
+    observed:float=Field(gt=0,allow_inf_nan=False)
+
+@app.post('/api/position/{sid}')
+async def position(sid:int, request:Request, fix:Fix|None=None):
+    with db(True) as c:
+        u=auth(c,request)
+        args=(sid,u['id'])
+        if request.query_params.get("stop")=="1":
+            r=c.execute("""UPDATE shifts SET lat=NULL,lon=NULL,accuracy=NULL,observed=NULL,status='waiting'
+                WHERE id=? AND uid=? AND finish IS NULL""",args)
+        elif fix is None:
+            r=c.execute("UPDATE shifts SET status='unavailable' WHERE id=? AND uid=? AND finish IS NULL",args)
+        else:
+            if not -5<=time.time()-fix.observed<=45:
+                raise HTTPException(422)
+            r=c.execute("""UPDATE shifts SET lat=?,lon=?,accuracy=?,observed=?,status='live'
+              WHERE id=? AND uid=? AND finish IS NULL AND start<=? AND coalesce(observed,0)<?""",
+              (fix.lat,fix.lon,fix.accuracy,fix.observed,*args,fix.observed,fix.observed))
+        if not r.rowcount:
+            raise HTTPException(409)
+    notify()
+    return True
+
+@app.get('/api/team')
+def team(request:Request):
+    with db() as c:
+        auth(c,request,True)
+        return [dict(r) for r in c.execute("""SELECT staff.id,name,email,start,lat,lon,accuracy,observed,
+          CASE WHEN status='live' AND observed<? THEN 'stale' ELSE coalesce(status,'off') END status
+          FROM staff LEFT JOIN shifts ON staff.id=uid AND finish IS NULL
+          WHERE active=1 AND admin=0 ORDER BY name""",(now()-60,))]
+
+@app.get('/api/events')
+async def events(request:Request):
+    with db() as c:
+        viewer=auth(c,request)
+    async def stream():
+        event=asyncio.Event()
+        listeners[event]=(viewer['id'],viewer['admin'])
+        try:
+            while True:
+                event.clear()
+                with db() as c:
+                    try:
+                        auth(c,request)
+                    except HTTPException:
+                        yield 'data: revoked\n\n'
+                        return
+                yield 'data: refresh\n\n'
+                try:
+                    await asyncio.wait_for(event.wait(),15)
+                except TimeoutError:
+                    pass
+        finally:
+            listeners.pop(event,None)
+    return StreamingResponse(stream(),media_type='text/event-stream',headers={'X-Accel-Buffering':'no'})
+
+@app.get('/leaflet.js')
+def leaflet():
+    return FileResponse('/usr/share/javascript/leaflet/leaflet.js')
+
+@app.get('/leaflet.css')
+def styles():
+    return FileResponse('/usr/share/javascript/leaflet/leaflet.css')
+
+@app.get('/api/history')
+def history(request:Request):
+    with db() as c:
+        u=auth(c,request)
+        return [dict(r) for r in c.execute("""SELECT name,start,finish FROM shifts JOIN staff ON uid=staff.id
+            WHERE uid=? OR ?=1 ORDER BY shifts.id DESC LIMIT 100""",(u['id'],u['admin']))]

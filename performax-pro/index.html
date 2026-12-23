@@ -1,0 +1,99 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Performax Pro · Tim</title>
+<link rel="stylesheet" href="/leaflet.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#142540;font:15px/1.5 system-ui}main,header{max-width:1120px;margin:auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #d8dfea;font-weight:800;font-size:21px}b{color:#006c63}small,p{color:#50607a}small{font-size:13px}h1{letter-spacing:-1px;font-size:clamp(26px,4vw,38px);line-height:1.15;margin:12px 0}h2{font-size:18px}article,details{background:white;padding:22px;border:1px solid #dce4ec;border-radius:18px;margin:14px 0}button,a.btn,input{font:inherit;padding:12px 15px;border:1px solid #d5dfe8;border-radius:10px}button,a.btn{background:#006c63;color:white;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;border:0}button.alt{background:#e8edf5;color:#263958;font-size:14px}.remove{color:#9b3343;background:#fff1f1;font-size:13px}#map{height:420px;border-radius:14px;background:#dce8e8}#list>div,#history>div{padding:14px 0;border-bottom:1px solid #e5ebf1;overflow-wrap:anywhere}#list span{cursor:pointer;min-width:0;flex:1}#list small{display:block}form{display:flex;gap:10px;flex-wrap:wrap}input{min-width:0;flex:1 1 200px}#message{color:#a23a22}#welcome{max-width:520px;margin:9vh auto;padding:36px}summary{cursor:pointer;font-weight:600}#status{font-size:14px;color:#375778}#consent{width:18px;height:18px}label{display:block;margin:18px 0}button:disabled{opacity:.55}#error{color:#953100}@media(max-width:640px){main,header{padding:14px}article{padding:15px}#map{height:330px}}
+</style>
+<header>Performax <b style="margin-right:auto">Pro</b><button id="logout" class="alt" hidden>Keluar</button></header>
+<main><div id="message" role="alert"></div>
+<article id="welcome" hidden><b>PORTAL KARYAWAN</b><h1>Selamat datang</h1><p>Gunakan akun Google pribadi yang sudah didaftarkan oleh pengelola tim.</p><a class="btn" href="/login">Masuk dengan Google</a></article>
+<section id="workspace" hidden>
+<div class="row"><h1 id="heading"></h1><span id="status"></span></div>
+<div id="owner" hidden>
+<article><div class="row"><h2 id="count">Lokasi tim</h2><small id="stamp"></small></div><div id="map"></div><p>Hijau untuk lokasi baru. Abu-abu untuk posisi terakhir. Pilih nama untuk melihat titiknya.</p><div id="list"></div></article>
+<article><h2>Daftarkan karyawan</h2><form id="add"><input required placeholder="Nama lengkap" name="name" maxlength="80"><input required type="email" name="email" placeholder="Email Google"><button>Tambah karyawan</button></form></article>
+</div>
+<article id="worker" hidden><h2 id="shift"></h2><p>Selama berbagi, pengelola melihat posisi terakhir, waktu dan akurasi. Titik diganti saat ada pembaruan dan dihapus saat shift berakhir. Jaga halaman tetap terbuka. Browser dapat menjeda lokasi saat layar terkunci.</p>
+<button id="clock"></button><label><input type="checkbox" id="consent"> Bagikan lokasi selama shift ini</label><p id="position"></p></article>
+<details open><summary>Riwayat shift terbaru</summary><div id="history"></div></details>
+</section></main>
+<script src="/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id), time=t=>new Date(t*1000).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'short',timeStyle:'medium'})+' WIB'
+let me,map,layer,events,watch,seq=0,first=true,last=0,epoch=0
+function info(s){$('message').textContent=s}
+async function api(path,method='GET',value){
+ const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})
+ if(r.status===401){reset();throw Error('Silakan masuk dengan akun yang aktif.')}
+ if(!r.ok)throw Error(r.status===409?'Data sudah ada atau sudah berubah. Periksa kembali.':'Permintaan gagal. Periksa data dan koneksi.')
+ return r.redirected?null:r.json()
+}
+function stop(){epoch++;if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;$('consent').checked=false;$('position').textContent='Lokasi tidak dibagikan.'}
+function reset(){stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
+function text(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
+function render(rows){
+ layer.clearLayers();$('list').replaceChildren()
+ const points=[]
+ $('count').textContent=rows.filter(x=>x.status==='live').length+' lokasi baru · '+rows.length+' karyawan'
+ $('stamp').textContent='Diperbarui '+time(Date.now()/1000)
+ for(const x of rows){
+ const row=text('div',''),label=text('span',x.name),remove=text('button','Cabut akses')
+ row.className='row';remove.className='remove'
+ label.append(text('small',x.email),text('small',({live:'Terkini',off:'Di luar shift',waiting:'Belum berbagi',unavailable:'Tidak tersedia',stale:'Data lama'})[x.status]+(x.observed?' · '+time(x.observed)+' · ±'+Math.round(x.accuracy)+' m':'')))
+ if(x.lat!=null){
+ const point=[x.lat,x.lon];points.push(point)
+ const marker=L.circleMarker(point,{radius:9,color:'white',weight:2,fillColor:x.status==='live'?'#007868':'#657386',fillOpacity:1}).addTo(layer).bindTooltip(text('strong',x.name+' · '+time(x.observed)))
+ label.onclick=()=>{map.setView(point,16);marker.openTooltip()}
+ }
+ remove.onclick=async()=>{if(confirm('Cabut semua sesi dan blokir login '+x.email+'?'))await api('staff/'+x.id,'DELETE')}
+ row.append(label,remove);$('list').append(row)
+ }
+ if(first&&points.length){map.fitBounds(points,{maxZoom:15,padding:[24,24]});first=false}
+}
+async function refresh(){
+ const i=++seq, user=await api('me')
+ if(i!==seq)return
+ if(me?.shift?.id!==user.shift?.id)stop()
+ me=user
+ $('heading').textContent=me.admin?'Peta tim':'Halo, '+me.name
+ $('owner').hidden=!me.admin;$('worker').hidden=!!me.admin
+ if(me.admin){
+ if(!map){map=L.map('map').setView([-2,118],4);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);layer=L.layerGroup().addTo(map)}
+ const rows=await api('team');if(i!==seq)return;render(rows)
+ }else{
+ $('shift').textContent=me.shift?'Masuk sejak '+time(me.shift.start):'Belum masuk kerja'
+ $('clock').textContent=me.shift?'Akhiri shift':'Mulai shift';$('consent').disabled=!me.shift
+ }
+ const h=await api('history');if(i!==seq)return
+ $('history').replaceChildren(...h.map(x=>text('div',x.name+' · '+time(x.start)+' → '+(x.finish?time(x.finish):'Sedang bekerja'))))
+}
+$('clock').onclick=async()=>{let action=me.shift?'stop':'start';stop();await api('shift/'+action,'POST');await refresh()}
+$('logout').onclick=async()=>{stop();await api('logout','POST');location.replace('/')}
+$('add').onsubmit=async e=>{e.preventDefault();await api('staff','POST',Object.fromEntries(new FormData(e.target)));e.target.reset();info('Karyawan terdaftar.')}
+$('consent').onchange=async e=>{
+ const sid=me.shift.id,url='position/'+sid
+ if(!e.target.checked){stop();await api(url+'?stop=1','POST');return}
+ if(!navigator.geolocation){stop();info('Lokasi tidak didukung.');return}
+ const run=++epoch;last=0;$('position').textContent='Mencari lokasi…'
+ watch=navigator.geolocation.watchPosition(async p=>{
+ if(run!==epoch||Date.now()-last<5000)return
+ last=Date.now()
+ const {latitude:lat,longitude:lon,accuracy}=p.coords
+ await api(url,'POST',{lat,lon,accuracy,observed:p.timestamp/1000})
+ if(run===epoch)$('position').textContent='Terkirim '+time(p.timestamp/1000)+' · ±'+Math.round(accuracy)+' m'
+ },async err=>{if(run!==epoch)return;if(err.code===1)stop();$('position').textContent='Lokasi tidak tersedia. Cek izin dan pengaturan HP.';await api(url,'POST')},{enableHighAccuracy:true,maximumAge:0,timeout:25000})
+}
+window.onunhandledrejection=e=>info(e.reason.message)
+window.addEventListener('pagehide',()=>{stop();events?.close()})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+async function boot(){
+ if(location.search)info('Akun ditolak. Periksa email terdaftar dan izin Google.')
+ const r=await fetch('/api/me');if(r.status===401){reset();return}
+ if(!r.ok)throw Error('Layanan belum siap.')
+ $('workspace').hidden=$('logout').hidden=false
+ events=new EventSource('/api/events')
+ events.onmessage=e=>{if(e.data==='revoked'){reset();return}$('status').textContent='Terhubung';refresh()}
+ events.onerror=()=>{$('status').textContent='Terputus · menunggu koneksi';layer?.clearLayers();$('list').replaceChildren();$('count').textContent='Peta dijeda'}
+}
+boot()
+</script></html>
