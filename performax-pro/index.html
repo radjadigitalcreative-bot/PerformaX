@@ -36,7 +36,7 @@
 <textarea name="body" required maxlength="900" placeholder="Isi pesan atau fakta untuk diringkas AI"></textarea>
 <label><input name="urgent" type="checkbox"> Mendesak</label><button type="button" class="alt" id="draft">Susun draf AI</button><button>Kirim ke pilihan</button></form>
 <h2>Sumber peringatan</h2><p>Token baru menggantikan token sebelumnya. Pesan sistem langsung diteruskan ke pemilik dan penerima yang dipilih di atas.</p>
-<form id="source"><input name="app" required placeholder="Kode aplikasi RDC"><input name="template" required value="Perlu perhatian — {pesan}"><button>Buat atau rotasi token</button></form>
+<form id="source"><input name="app" required placeholder="Kode aplikasi RDC"><input name="template" required value="Perlu perhatian — {pesan}"><label><input name="automatic" type="checkbox"> Kirim teks kejadian ke penyedia AI dan teruskan ringkasannya otomatis ke penerima pilihan.</label><button>Buat atau rotasi token</button></form>
 <div id="sources"></div></details>
 <details><summary>Administrasi dan pengajuan</summary>
 <form id="hr"><select name="uid" data-admin></select><select id="kind" name="kind"></select><select name="pid" id="leavePlan" hidden></select>
@@ -175,7 +175,7 @@ form('messageForm',()=>api('message','POST',payload()))
 $('draft').onclick=async()=>{if(!$('messageForm').reportValidity())return;try{$('messageForm').elements.body.value=await api('draft','POST',payload())}catch{popup('AI belum tersedia. Draf tidak dikirim.')}}
 form('source',async d=>{if(!audience().length||!d.template.includes('{pesan}'))throw Error('Pilih penerima dan gunakan {pesan}.')
  if(!confirm('Terbitkan token baru untuk '+d.app+'?'))throw Error('Dibatalkan')
- showKey((await api('source','POST',{...d,targets:audience()})).token)})
+ showKey((await api('source','POST',{...d,automatic:!!d.automatic,targets:audience()})).token)})
 $('connect').onclick=async()=>showKey((await api('link','POST')).code)
 async function work(){
  const n=++workSeq,w=await api('work');if(n!==workSeq||$('workspace').hidden)return
@@ -223,7 +223,10 @@ async function work(){
  let d=entry('cases',who(x.uid)+' • '+labels[x.kind]+' • '+labels[x.state]+'\n'+x.body+(x.amount?' • '+x.amount.toLocaleString('id-ID'):'')+'\n'+x.reply)
  if(me.admin&&x.state==='pending')for(let accept of [true,false])action(d,accept?'Setujui':'Tolak',async()=>{let reply=prompt('Catatan keputusan');if(reply){await api('case/'+x.id,'POST',{accept,reply});await work()}})
  }
- for(const x of w.sources||[])entry('sources',x.app+' • '+x.targets.split(',').map(id=>who(+id)).join(', '))
+ for(const x of w.sources||[]){
+ const d=entry('sources',x.app+' • '+(x.automatic?'AI otomatis • ':'')+x.targets.split(',').map(id=>who(+id)).join(', '))
+ action(d,'Cabut token',async()=>{if(confirm('Putuskan sumber '+x.app+'?')){await api('source/'+x.app,'DELETE');await work()}})
+ }
  if(!$('rules').childElementCount)for(const r of w.rules||[]){
  const d=entry('rules',labels[r.kind]),a=document.createElement('textarea'),b=document.createElement('input'),c=document.createElement('input')
  a.value=r.body;b.type='number';b.min=0;b.max=1440;b.value=r.minutes;c.type='checkbox';c.checked=!!r.enabled

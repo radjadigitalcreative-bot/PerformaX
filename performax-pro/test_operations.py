@@ -122,3 +122,39 @@ class Work(unittest.TestCase):
         self.assertEqual(len(data),1)
         self.assertEqual(data[0]['bonus'],15)
         self.assertEqual(self.b.get(url).json()[0]['salary'],0)
+    def test_auto_ai(self):
+        from unittest.mock import AsyncMock,patch
+        body=dict(app='demo2',targets=[self.uid],template='Cek {pesan}',automatic=True)
+        token=self.owner.post('/api/source',json=body).json()['token']
+        headers={'Authorization':'Bearer '+token}
+        data=dict(event='notification42',body='Tes')
+        with patch.dict('os.environ',{'PRO_AI_URL':'https://unit.invalid','PRO_AI_MODEL':'fake','PRO_AI_KEY':'fake'},clear=True),patch('operations.httpx.AsyncClient.post',new_callable=AsyncMock) as post:
+            import httpx
+            post.return_value=httpx.Response(200,json={'choices':[{'message':{'content':'Aksi'}}]},request=httpx.Request('POST','https://unit.invalid'))
+            self.assertEqual(self.owner.post('/hooks/demo2',headers=headers,json=data).json()['ai'],'sent')
+            self.owner.post('/hooks/demo2',headers=headers,json=data)
+            self.assertEqual(post.await_count,1)
+        self.assertEqual(len(self.mail(self.a,'ai')),1)
+        self.assertFalse(self.mail(self.b,'ai'))
+        self.owner.delete('/api/source/demo2')
+        self.assertEqual(self.owner.post('/hooks/demo2',headers=headers,json=data).status_code,403)
+    def test_rule_switch_and_delivery_failure(self):
+        original=next(x for x in self.work(self.owner)['rules'] if x['kind']=='urgent')
+        try:
+            rule=dict(kind='urgent',body='Hai {nama}, cek {judul}',minutes=0,enabled=False)
+            self.assertEqual(self.a.post('/api/rule',json=rule).status_code,403)
+            self.owner.post('/api/rule',json=rule)
+            self.owner.post('/api/job',json=dict(uid=self.uid,title='Sampel',urgent=True,due=self.t+3600))
+            self.timer(self.t+30)
+            self.assertFalse(self.mail(self.a,'urgent'))
+            rule['enabled']=True
+            self.owner.post('/api/rule',json=rule)
+            self.timer(self.t+45)
+            self.assertEqual(self.mail(self.a,'urgent')[0]['body'],'Hai A, cek Sampel')
+        finally:
+            self.owner.post('/api/rule',json=original)
+        source=dict(app='offline-ai',targets=[self.uid],template='{pesan}',automatic=True)
+        token=self.owner.post('/api/source',json=source).json()['token']
+        r=self.owner.post('/hooks/offline-ai',headers={'Authorization':'Bearer '+token},json=dict(event='a',body='Tes'))
+        self.assertEqual(r.json()['ai'],'unavailable')
+        self.assertEqual(len(self.mail(self.a,'rdc')),1)

@@ -25,3 +25,7 @@ Uji autentikasi Google nyata, dua HP, token FCM, layar terkunci, jaringan putus,
 ## Cakupan tahap kedua
 
 Pemilik dapat menambah titik dan radius cabang. Pemeriksaan koordinat tunggal berlaku saat masuk pada jadwal aktif yang nama cabangnya cocok. Shift tanpa jadwal atau tanpa titik terdaftar masih diizinkan. Akurasi ditambahkan ke jarak untuk validasi konservatif. Ini belum melindungi dari GPS palsu. Cuti yang sudah disetujui pada jadwal itu meniadakan pengingat absen. Tugas harian atau mingguan dibuka setelah tenggat siklus sebelumnya, tanpa menumpuk periode yang sudah lewat. Rekap bulanan memakai tanggal catatan WIB untuk gaji, bonus, potongan, KPI, jumlah shift dan tugas yang dibuat pada periode tersebut dan selesai. Pengajuan pinjaman tidak otomatis memotong gaji. Lakukan rekonsiliasi manual sebelum pembayaran.
+
+## Ringkasan otomatis pilihan Owner
+
+Setiap sumber awalnya hanya meneruskan peringatan asli. Untuk mengaktifkan ringkasan tambahan centang opsi AI otomatis saat menerbitkan token sumber, setelah memastikan isi webhook boleh diteruskan ke penyedia model. Maksimum 20 kejadian unik per menit per sumber. Bila AI gagal, pesan asli tetap ada. Sumber wajib mengirim data yang sudah disaring tanpa identitas pelanggan, kredensial, isi transaksi, atau data sensitif. Pemilik bisa mencabut sumber. Perubahan pilihan penerima memerlukan rotasi token. Gunakan koneksi HTTPS dan pengelola rahasia di server aplikasi masing-masing.

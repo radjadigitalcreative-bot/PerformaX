@@ -22,15 +22,25 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: performax-pro
-      - uses: actions/setup-java@v4
+          fetch-depth: 2
+      - id: scope
+        name: Detect Android changes
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- android; then
+            echo "android=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.scope.outputs.android == 'true'
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - if: steps.scope.outputs.android == 'true'
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
           cache-disabled: true
-      - run: gradle -p android --no-daemon assembleDebug
+      - if: steps.scope.outputs.android == 'true'
+        run: gradle -p android --no-daemon assembleDebug
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

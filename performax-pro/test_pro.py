@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 tmp=tempfile.TemporaryDirectory()
 os.environ.update(PRO_DB=tmp.name+'/test.db',PRO_ORIGIN='https://testserver',GOOGLE_CLIENT_ID='test',
  GOOGLE_CLIENT_SECRET='unused',PRO_OWNER='admin@gmail.com')
+for key in ("PRO_AI_URL","PRO_AI_KEY","PRO_AI_MODEL","PRO_FCM_PROJECT"):
+    os.environ.pop(key,None)
 import api
 def browser():
     return TestClient(api.app,base_url=api.origin,headers={'Origin':api.origin},follow_redirects=False)
