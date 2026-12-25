@@ -24,7 +24,7 @@ public class Pro extends Application {
    firebase=true;
   }
  }
- static String call(String path,JSONObject body)throws Exception{
+ static String call(String path,Object body)throws Exception{
   if(!base.startsWith("https://"))throw new IllegalStateException();
   HttpURLConnection h=(HttpURLConnection)new URL(base+path).openConnection();
   try{

@@ -60,14 +60,15 @@ public class Main extends Activity {
    btn.setOnClickListener(v->open(link));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f);lp.setMargins(d(2),d(10),d(2),0);quick.addView(btn,lp);
   }
   label("Lokasi kerja",21);
-  label("Mulai shift dari portal. Saat berbagi, pemilik melihat titik dan waktu terakhir. Jika lokasi dimatikan saat layanan berjalan, pemilik menerima peringatan. Hentikan berbagi kapan saja.",16);
+  label("Mulai shift dari portal. Saat berbagi, pemilik melihat titik dan waktu terakhir. Jika lokasi dimatikan saat layanan berjalan, pemilik menerima peringatan. Jika riwayat disetujui di portal, titik offline ditampung di memori selama shift, maksimal satu jam. Hentikan berbagi kapan saja.",16);
   button("Bagikan lokasi shift",()->{
    if(checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION")!=0){
     requestPermissions(new String[]{"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"},2);return;
    }
    Pro.io.execute(()->{try{
-    int id=new JSONObject(Pro.call("/api/me",null)).getJSONObject("shift").getInt("id");
-    runOnUiThread(()->{if(visible==this)startForegroundService(new Intent(this,Tracker.class).putExtra("sid",id));});
+    JSONObject current=new JSONObject(Pro.call("/api/me",null)).getJSONObject("shift");
+    int id=current.getInt("id");
+    runOnUiThread(()->{if(visible==this)startForegroundService(new Intent(this,Tracker.class).putExtra("sid",id).putExtra("history",current.optInt("trail")==1));});
    }catch(Exception ex){say("Cek sesi, jaringan dan shift aktif.");}});
   });
   button("Hentikan berbagi",()->stopService(new Intent(this,Tracker.class)));

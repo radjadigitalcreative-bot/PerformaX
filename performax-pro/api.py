@@ -144,7 +144,7 @@ def finish(c,uid):
 def me(request:Request):
     with db() as c:
         u=auth(c,request)
-        s=c.execute('SELECT id,start FROM shifts WHERE uid=? AND finish IS NULL',(u['id'],)).fetchone()
+        s=c.execute('SELECT id,start,EXISTS(SELECT 1 FROM opted WHERE sid=shifts.id) AS trail FROM shifts WHERE uid=? AND finish IS NULL',(u['id'],)).fetchone()
         return dict(name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
 
 @app.post('/api/logout')
@@ -185,6 +185,7 @@ async def revoke(uid:int,request:Request):
     return True
 
 class Fix(BaseModel):
+    mock:bool=False
     lat:float=Field(ge=-90,le=90)
     lon:float=Field(ge=-180,le=180)
     accuracy:float=Field(gt=0,le=100000)
@@ -197,6 +198,8 @@ async def shift(action:str,request:Request,fix:Fix|None=None):
         if u['admin']:
             raise HTTPException(403)
         if action=='start':
+            if fix and fix.mock:
+                raise HTTPException(422,'Lokasi simulasi tidak diterima')
             operations.attendance(c,u['id'],now(),fix)
             if not c.execute('INSERT OR IGNORE INTO shifts(uid,start) VALUES(?,?)',(u['id'],now())).rowcount:
                 raise HTTPException(409)
@@ -215,6 +218,14 @@ async def position(sid:int, request:Request, fix:Fix|None=None):
         if request.query_params.get("stop")=="1":
             r=c.execute("""UPDATE shifts SET lat=NULL,lon=NULL,accuracy=NULL,observed=NULL,status='waiting'
                 WHERE id=? AND uid=? AND finish IS NULL""",args)
+        elif fix and fix.mock:
+            active=c.execute("SELECT 1 FROM shifts WHERE id=? AND uid=? AND finish IS NULL",args).fetchone()
+            if not active:
+                raise HTTPException(409)
+            operations.send(c,operations.owner(c),'mock',u['name']+' • Android menandai lokasi simulasi. Titik diabaikan.',False,'mock:'+str(sid))
+            c.execute("UPDATE shifts SET status='unavailable' WHERE id=?",(sid,))
+            notify()
+            return False
         elif fix is None:
             r=c.execute("UPDATE shifts SET status='unavailable' WHERE id=? AND uid=? AND finish IS NULL",args)
         else:
@@ -225,6 +236,8 @@ async def position(sid:int, request:Request, fix:Fix|None=None):
               (fix.lat,fix.lon,fix.accuracy,fix.observed,*args,fix.observed,fix.observed))
         if not r.rowcount:
             raise HTTPException(409)
+        if fix and request.query_params.get("stop")!="1":
+            tracking.record(c,u,sid,fix,now())
     notify()
     return True
 
@@ -279,3 +292,10 @@ def history(request:Request):
 
 import operations
 operations.install(app,db,auth,notify,now,digest,cookie)
+
+import teamwork, tracking
+teamwork.install(app,db,auth,notify,now)
+tracking.install(app,db,auth,notify,now)
+
+import reports
+reports.install(app,db,auth,now)

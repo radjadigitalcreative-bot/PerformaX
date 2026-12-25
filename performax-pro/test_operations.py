@@ -158,3 +158,52 @@ class Work(unittest.TestCase):
         r=self.owner.post('/hooks/offline-ai',headers={'Authorization':'Bearer '+token},json=dict(event='a',body='Tes'))
         self.assertEqual(r.json()['ai'],'unavailable')
         self.assertEqual(len(self.mail(self.a,'rdc')),1)
+
+    def test_assignment_evidence(self):
+        self.assertEqual(self.owner.post('/api/job',json=dict(uid=self.uid,others=[self.ids[1]],title='Uji',urgent=True,due=self.t+5000,steps=['Baca'])).status_code,200)
+        j=str(self.work(self.a)['jobs'][0]['id'])
+        self.assertNotEqual(str(self.work(self.b)['jobs'][0]['id']),j)
+        p='/api/thread/'+j
+        self.assertEqual(self.a.post(p,json={'body':'Diskusi'}).status_code,200)
+        self.assertEqual(self.owner.get(p).json()['messages'][0]['body'],'Diskusi')
+        self.assertGreaterEqual(self.b.get(p).status_code,400)
+        self.a.post('/api/job/'+j+'/start')
+        submit=lambda:self.a.post('/api/job/'+j+'/submit',json={'reply':'Cek','accept':True}).status_code
+        self.assertEqual(submit(),409)
+        key=self.a.get(p).json()['steps'][0]['id']
+        self.assertEqual(self.a.post(f'/api/step/{key}/1').status_code,200)
+        self.assertEqual(self.a.post('/api/proof/'+j,content=b'bad').status_code,415)
+        self.assertEqual(self.a.post('/api/proof/'+j,content=b'%PDF-1.4').status_code,200)
+        url='/api/proof/'+str(self.a.get(p).json()['files'][0]['id'])
+        self.assertGreaterEqual(self.b.get(url).status_code,400)
+        self.assertEqual(self.owner.get(url).content,b'%PDF-1.4')
+        self.assertEqual(submit(),200)
+
+    def test_consent(self):
+        import time
+        self.a.post('/api/shift/start')
+        sid=str(self.a.get('/api/me').json()['shift']['id'])
+        p='/api/trail/'+sid
+        route='/api/trail/'+str(self.uid)
+        self.assertEqual(self.a.post(p+'/sync',json=[]).status_code,403)
+        self.assertEqual(self.a.post(p+'/consent/1').status_code,200)
+        fix=dict(lat=-6,lon=106,accuracy=9,observed=time.time())
+        self.a.post('/api/position/'+sid,json=dict(fix,mock=True))
+        self.assertTrue(self.mail(self.owner,'mock'))
+        self.assertFalse(self.owner.get(route).json())
+        self.assertEqual(self.a.post(p+'/sync',json=[fix,fix]).status_code,200)
+        self.assertEqual(len(self.owner.get(route).json()),1)
+        self.assertEqual(self.b.get(route).status_code,403)
+        self.a.post(p+'/consent/0')
+        self.assertFalse(self.owner.get(route).json())
+
+    def test_estimate(self):
+        q='/api/report/2026-12'
+        url='/api/rates/2026-12/'+str(self.uid)
+        d=dict(grace=0,late=100,extra=50000,point=10,daily=100,payment=7000)
+        self.assertEqual(self.a.post(url,json=d).status_code,403)
+        self.assertEqual(self.owner.post(url,json=d).status_code,200)
+        self.assertEqual(self.a.get(q).json()[0]['net'],-7000)
+        self.assertEqual(self.b.get(q+'?uid='+str(self.uid)).status_code,403)
+        for fmt,magic in [('xlsx',b'PK'),('pdf',b'%PDF')]:
+            self.assertTrue(self.a.get(q+'?fmt='+fmt+'&uid='+str(self.uid)).content.startswith(magic))

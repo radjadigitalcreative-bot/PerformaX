@@ -59,6 +59,8 @@ def attendance(c,uid,t,fix):
         raise HTTPException(422,'Posisi atau akurasi di luar radius cabang')
 
 class Job(BaseModel):
+    others:list[int]=Field(default_factory=list,max_length=99)
+    steps:list[str]=Field(default_factory=list,max_length=30)
     days:Literal[0,1,7]=0
     uid:int
     title:str=Field(min_length=1,max_length=240)
@@ -82,6 +84,7 @@ class Incident(BaseModel):
     event:str=Field(pattern='^[a-zA-Z0-9._-]{1,90}$')
     body:str=Field(min_length=1,max_length=400)
 class Case(BaseModel):
+    minutes:int=Field(default=0,ge=0,le=1440)
     pid:int=0
     uid:int=0
     kind:Literal['leave','overtime','resign','loan','report','appeal','salary','bonus','deduction','violation','kpi']
@@ -114,12 +117,16 @@ def remind(c,kind,user,key,age,title=''):
         send(c,target,kind,body,kind=='urgent',kind+':'+str(key))
 
 def tick(c,t):
+    import teamwork, tracking
+    teamwork.escalate(c,t)
+    tracking.cleanup(c,t)
     for j in c.execute("""SELECT r.* FROM recurring r JOIN staff s ON r.uid=s.id
       WHERE s.active=1 AND r.due-r.days*86400<=?""",(t,)).fetchall():
         period=86400*j['days']
         due=j['due']+max(0,(t-j['due'])//period+1)*period
-        c.execute('INSERT INTO jobs(uid,title,urgent,due,created) VALUES(?,?,?,?,?)',
+        recurring_job=c.execute('INSERT INTO jobs(uid,title,urgent,due,created) VALUES(?,?,?,?,?)',
                   (j['uid'],j['title'],j['urgent'],due,t))
+        c.execute('INSERT INTO steps(jid,label) SELECT ?,label FROM recurring_steps WHERE rid=?',(recurring_job.lastrowid,j['id']))
         c.execute('UPDATE recurring SET due=? WHERE id=?',(due+period,j['id']))
         send(c,j['uid'],'task',j['title'],j['urgent'])
     for r in c.execute("""SELECT p.*,name FROM plans p JOIN staff s ON s.id=p.uid
@@ -188,6 +195,11 @@ def install(app,db,auth,notify,now,digest,cookie):
                 scope='uid=?' if table=='inbox' or not u['admin'] else '1=?'
                 arg=u['id'] if scope=='uid=?' else 1
                 out[table]=[dict(r) for r in c.execute('SELECT * FROM '+table+' WHERE '+scope+' ORDER BY id DESC LIMIT 100',(arg,))]
+            for row in out['cases']:
+                if row['kind']=='overtime':
+                    duration=c.execute('SELECT minutes FROM overtime_minutes WHERE cid=?',(row['id'],)).fetchone()
+                    if duration:
+                        row['body']+=' • '+str(duration[0])+' menit'
             out['zones']=[r[0] for r in c.execute('SELECT name FROM sites')]
             if u['admin']:
                 out['sites']=[dict(r) for r in c.execute('SELECT * FROM sites')]
@@ -223,15 +235,18 @@ def install(app,db,auth,notify,now,digest,cookie):
     async def job(data:Job,request:Request):
         with change() as c:
             auth(c,request,True)
-            valid(c,data.uid)
-            if data.due<=now():
+            if data.due<=now() or any(not x.strip() or len(x)>180 for x in data.steps):
                 raise HTTPException(422)
-            c.execute('INSERT INTO jobs(uid,title,urgent,due,created) VALUES(?,?,?,?,?)',
-                      (data.uid,data.title,data.urgent,data.due,now()))
-            if data.days:
-                c.execute('INSERT INTO recurring(uid,title,urgent,due,days) VALUES(?,?,?,?,?)',
-                          (data.uid,data.title,data.urgent,data.due+86400*data.days,data.days))
-            send(c,data.uid,'task',data.title,data.urgent)
+            for uid in set([data.uid,*data.others]):
+                valid(c,uid)
+                jid=c.execute('INSERT INTO jobs(uid,title,urgent,due,created) VALUES(?,?,?,?,?)',
+                      (uid,data.title,data.urgent,data.due,now())).lastrowid
+                c.executemany('INSERT INTO steps(jid,label) VALUES(?,?)',[(jid,x) for x in data.steps])
+                if data.days:
+                    rid=c.execute('INSERT INTO recurring(uid,title,urgent,due,days) VALUES(?,?,?,?,?)',
+                          (uid,data.title,data.urgent,data.due+86400*data.days,data.days)).lastrowid
+                    c.executemany('INSERT INTO recurring_steps VALUES(?,?)',[(rid,x) for x in data.steps])
+                send(c,uid,'task',data.title,data.urgent)
         return True
 
     @app.post('/api/job/{jid}/{action}')
@@ -241,6 +256,8 @@ def install(app,db,auth,notify,now,digest,cookie):
             j=c.execute('SELECT * FROM jobs WHERE id=?',(jid,)).fetchone()
             if not j or (not u['admin'] and j['uid']!=u['id']):
                 raise HTTPException(404)
+            if action=='submit' and c.execute('SELECT 1 FROM steps WHERE jid=? AND done=0',(jid,)).fetchone():
+                raise HTTPException(409,'Lengkapi checklist dahulu')
             transitions={('open','start',0):'doing',('doing','submit',0):'review',
                          ('review','approve',1):'done',('review','return',1):'doing'}
             state=transitions.get((j['state'],action,u['admin']))
@@ -261,6 +278,10 @@ def install(app,db,auth,notify,now,digest,cookie):
             valid(c,uid)
             c.execute('INSERT INTO cases(uid,kind,body,amount,created,state) VALUES(?,?,?,?,?,?)',
                       (uid,data.kind,data.body,data.amount,now(),'posted' if u['admin'] else 'pending'))
+            if data.kind=='overtime':
+                if not data.minutes:
+                    raise HTTPException(422,'Isi jumlah menit lembur')
+                c.execute('INSERT INTO overtime_minutes VALUES(last_insert_rowid(),?)',(data.minutes,))
             if data.kind=='leave':
                 plan=c.execute('SELECT * FROM plans WHERE uid=? AND id=? AND end>?',(uid,data.pid,now())).fetchone()
                 if not plan:
