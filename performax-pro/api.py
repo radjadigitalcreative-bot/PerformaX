@@ -11,8 +11,8 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 origin = os.environ['PRO_ORIGIN'].rstrip('/')
-client = os.environ['GOOGLE_CLIENT_ID']
-secret = os.environ['GOOGLE_CLIENT_SECRET']
+client = os.getenv('GOOGLE_CLIENT_ID','')
+secret = os.getenv('GOOGLE_CLIENT_SECRET','')
 path = os.environ['PRO_DB']
 callback = origin + '/callback'
 keys = jwt.PyJWKClient('https://www.googleapis.com/oauth2/v3/certs',timeout=6)
@@ -75,6 +75,8 @@ def index():
 
 @app.get('/login')
 def login():
+    if not client or not secret:
+        raise HTTPException(503,'Login Google belum diaktifkan')
     state=secrets.token_urlsafe(32)
     with db(True) as c:
         c.execute('DELETE FROM challenges WHERE expires<=?',(now(),))
@@ -101,6 +103,8 @@ def identity(code,state):
 
 @app.get('/callback')
 def complete(request:Request, state:str='',code:str=''):
+    if not client or not secret:
+        raise HTTPException(503)
     denied=RedirectResponse('/?denied')
     if not code or not state or state!=request.cookies.get('__Host-state'):
         return denied
@@ -137,6 +141,7 @@ def auth(c,req,admin=False):
     return row
 
 def finish(c,uid):
+    presence.pending.pop(uid,None)
     c.execute("""UPDATE shifts SET finish=?,lat=NULL,lon=NULL,accuracy=NULL,observed=NULL,
         status='ended' WHERE uid=? AND finish IS NULL""",(now(),uid))
 
@@ -299,3 +304,6 @@ tracking.install(app,db,auth,notify,now)
 
 import reports
 reports.install(app,db,auth,now)
+
+import presence
+presence.install(app,db,auth,notify,now)

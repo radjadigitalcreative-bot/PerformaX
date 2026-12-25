@@ -100,7 +100,7 @@ form>*:not(button){flex:1 1 200px}
 @media(min-width:760px){#home{display:grid;grid-template-columns:1fr 1fr;gap:14px 28px}#home .hero{grid-row:1;grid-column:1;margin:0}#shortcuts{grid-row:2;grid-column:1;margin:0}#quickJobs{grid-column:2;grid-row:1/3}#jobs{display:grid;grid-template-columns:1fr 1fr;gap:12px}#panel #jobs .job{margin:0}#homeList .name{font-size:18px}#workspace:not([data-page=home]){max-width:860px;margin:auto}}
 @media(max-width:370px){#shortcuts svg{width:54px;height:54px}#shortcuts button{font-size:12px}header{gap:6px}.hero .row{font-size:12px}#panel #tabs button{font-size:12px}}
 </style>
-<div id="panel" hidden>
+<div id="panel" hidden><div id="reviews"></div>
 <div id="toast" hidden role="status"></div>
 <dialog id="urgent"><b>PERFORMAX PRO • MENDESAK</b><h1 id="notice"></h1><button id="ack">Saya mengerti</button></dialog>
 <details open><summary id="mailTitle">Pusat pesan</summary><div class="row"><select id="people" aria-label="Penerima"></select><button id="chat">Buka percakapan</button></div><div id="mail"></div></details>
@@ -124,7 +124,7 @@ form>*:not(button){flex:1 1 200px}
 <div id="sources"></div></details>
 <details><summary>Administrasi dan pengajuan</summary>
 <form id="hr"><select name="uid" data-admin></select><select id="kind" name="kind"></select><select name="pid" id="leavePlan" hidden></select>
-<textarea required name="body" placeholder="Keterangan, periode dan tanggal"></textarea><label id="ot" hidden>Jumlah menit lembur<input name="minutes" type="number" min="0" max="1440" value="0"></label><input name="amount" type="number" min="0" value="0" aria-label="Nominal atau poin"><button>Simpan</button></form><div id="cases"></div></details>
+<textarea required name="body" placeholder="Keterangan, periode dan tanggal"></textarea><label id="ot" hidden>Jumlah menit lembur<input name="minutes" type="number" min="0" max="1440" value="0"></label><input name="amount" type="number" min="0" value="0" aria-label="Nominal atau poin"><button>Simpan</button></form><h3>Saldo pinjaman</h3><p>Pencatatan transaksi yang sudah terjadi. Tidak mengirim uang atau memotong gaji.</p><div id="loans"></div><h3>Pengajuan</h3><div id="cases"></div></details>
 <details><summary>Rekap absensi, kinerja dan gaji</summary><p>Draf bulanan menurut tanggal pencatatan WIB. Tarif tambahan berlaku per bulan dan karyawan. Periksa agar tidak menghitung komponen dua kali. Tidak memotong saldo atau membayar gaji.</p><form id="period"><input type="month" name="month" required><button>Tampilkan</button></form><div id="totals"></div></details>
 <details><summary>Sambungkan Android</summary><p>Hanya masukkan kode ke aplikasi Performax Pro resmi pada perangkat sendiri. Berlaku satu kali selama dua menit. Sesi perangkat berlaku 12 jam.</p><button id="connect">Buat kode</button></details>
 <style>
@@ -142,7 +142,7 @@ form>*:not(button){flex:1 1 200px}
 <article><details><summary>Perusahaan, cabang dan atasan</summary><form id="unit"><select name="uid" required></select><input name="company" placeholder="Perusahaan" required><input name="branch" placeholder="Cabang" required><select id="lead" name="lead"></select><button>Simpan penempatan</button></form><div id="units"></div></details><h2>Daftarkan karyawan</h2><form id="add"><input required placeholder="Nama lengkap" name="name" maxlength="80"><input required type="email" name="email" placeholder="Email Google"><button>Tambah karyawan</button></form></article>
 </div>
 <article id="worker" hidden><h2 id="shift"></h2><p>Selama berbagi, pengelola melihat posisi terakhir, waktu dan akurasi. Titik diganti saat ada pembaruan dan dihapus saat shift berakhir. Jaga halaman tetap terbuka. Browser dapat menjeda lokasi saat layar terkunci.</p>
-<button id="clock"></button><label><input type="checkbox" id="consent"> Bagikan lokasi selama shift ini</label><p id="position"></p><label><input type="checkbox" id="rememberRoute"> Saya setuju menyimpan rute shift ini maksimal tujuh hari agar saya dan Owner dapat melihatnya. Hapus centang untuk menghapus rute shift aktif.</label><button id="myRoute" class="alt">Riwayat rute</button></article>
+<button id="clock"></button><details><summary>Pemeriksaan wajah sukarela</summary><p id="gesture"></p><video autoplay muted playsinline hidden id="preview" style="width:100%"></video><button id="verify">Rekam untuk Owner</button><button id="withdraw" class="alt">Hapus video tertunda</button></details><label><input type="checkbox" id="consent"> Bagikan lokasi selama shift ini</label><p id="position"></p><label><input type="checkbox" id="rememberRoute"> Saya setuju menyimpan rute shift ini maksimal tujuh hari agar saya dan Owner dapat melihatnya. Hapus centang untuk menghapus rute shift aktif.</label><button id="myRoute" class="alt">Riwayat rute</button></article>
 <details open><summary>Riwayat shift terbaru</summary><div id="history"></div></details>
 <nav id="bottom" hidden aria-label="Navigasi utama"><div id="nav"></div></nav></section></main>
 <script src="/leaflet.js"></script>
@@ -158,7 +158,7 @@ async function api(path,method='GET',value){
  return r.redirected?null:r.json()
 }
 function stop(){epoch++;if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;$('consent').checked=false;$('position').textContent='Lokasi tidak dibagikan.'}
-function reset(){currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
+function reset(){$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
 function text(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
 function render(rows){staff=rows;
  layer.clearLayers();$('list').replaceChildren()
@@ -268,6 +268,30 @@ form('source',async d=>{if(!audience().length||!d.template.includes('{pesan}'))t
  if(!confirm('Terbitkan token baru untuk '+d.app+'?'))throw Error('Dibatalkan')
  showKey((await api('source','POST',{...d,automatic:!!d.automatic,targets:audience()})).token)})
 $('connect').onclick=async()=>showKey((await api('link','POST')).code)
+$('verify').onclick=async()=>{
+ let stream
+ try{
+  if(!me.shift)return popup('Mulai shift terlebih dahulu')
+  if(!window.MediaRecorder||!MediaRecorder.isTypeSupported('video/webm'))return popup('Gunakan browser dengan dukungan WebM')
+  if(!confirm('Saya setuju merekam video wajah tanpa suara selama 5 detik untuk diperiksa Owner. Video disimpan di memori server hingga 15 menit, dihapus saat ditinjau, dibatalkan atau shift berakhir. Opsional, tidak memengaruhi absensi.'))return
+  $('verify').disabled=true
+  const x=await api('presence','POST')
+  if(!confirm(x.gesture+'. Hadapkan wajah ke kamera dan tekan OK untuk mulai.'))return
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:480},height:{ideal:360}}})
+  $('preview').hidden=false;$('preview').srcObject=stream;$('gesture').textContent=x.gesture
+  const m=new MediaRecorder(stream,{mimeType:'video/webm',videoBitsPerSecond:650000}),parts=[]
+  await new Promise((resolve,reject)=>{
+   m.ondataavailable=e=>parts.push(e.data);m.onstop=resolve;m.onerror=reject;m.start()
+   setTimeout(()=>{if(m.state!=='inactive')m.stop()},5000)
+  })
+  stream.getTracks().forEach(t=>t.stop())
+  if(!confirm('Kirim video untuk pemeriksaan Owner?'))return
+  const res=await fetch('/api/presence/'+x.key,{method:'POST',body:new Blob(parts,{type:'video/webm'})})
+  popup(res.ok?'Menunggu pemeriksaan Owner':'Video gagal dikirim. Ulangi pemeriksaan.')
+ }catch(e){popup(e.message)}
+ finally{stream?.getTracks().forEach(t=>t.stop());$('preview').hidden=true;$('preview').srcObject=null;$('gesture').textContent='';$('verify').disabled=false}
+}
+$('withdraw').onclick=async()=>{await api('presence','DELETE');popup('Video tertunda dihapus')}
 async function work(){
  const n=++workSeq,w=await api('work');if(n!==workSeq||$('workspace').hidden)return
  document.querySelectorAll('[data-admin]').forEach(el=>el.hidden=!me.admin)
@@ -313,6 +337,31 @@ async function work(){
  action(el,'Hentikan pengulangan',async()=>{await api('recurring/'+r.id,'DELETE');await work()})
  }
  for(const p of w.plans)entry('plans','#'+p.id+' • '+who(p.uid)+' • '+p.branch+'\n'+time(p.begin)+' — '+time(p.end))
+ const reviews=$('reviews')
+ if(reviews.dataset.keys!==JSON.stringify(w.reviews)){
+  reviews.dataset.keys=JSON.stringify(w.reviews);reviews.replaceChildren()
+  for(const x of w.reviews){
+   const d=entry('reviews',who(x.uid)+' • Shift #'+x.sid+' • '+x.gesture)
+   const url='presence/'+x.uid+'/'+x.key,v=document.createElement('video')
+   v.controls=true;v.preload='none';v.style.width='100%';v.src='/api/'+url;d.append(v)
+   for(const ok of [true,false])action(d,ok?'Konfirmasi wajah dan gerakan':'Minta ulang',async()=>{
+    try{await api(url+'/'+ok,'POST')}catch(e){popup(e.message)}await work()
+   })
+  }
+ }
+ $('loans').replaceChildren()
+ for(const x of w.loans){
+  const payout=!x.history.length,rp=v=>'Rp'+v.toLocaleString('id-ID')
+  const d=entry('loans',who(x.uid)+' • #'+x.id+' • '+(payout?'Belum dicairkan '+rp(x.amount):'Sisa '+rp(x.balance)))
+  for(const r of x.history)d.append(text('p',new Date(r.created*1000).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta'})+' • '+r.ref+' • '+rp(r.amount)))
+  if(me.admin&&(payout||x.balance))action(d,payout?'Catat pencairan':'Catat cicilan',async()=>{
+   const amount=payout?x.amount:Number(prompt('Cicilan yang telah diterima (Rp)'))
+   if(!Number.isSafeInteger(amount)||amount<=0||(!payout&&amount>x.balance))return popup('Nominal tidak valid')
+   const ref=prompt('Referensi bukti transaksi (3–60 karakter)')
+   if(!ref||!confirm('Catat '+rp(amount)+' untuk pinjaman #'+x.id+' dengan referensi '+ref+'?'))return
+   try{await api('receipt/'+x.id,'POST',{ref,amount,payout});await work()}catch(e){popup(e.message)}
+  })
+ }
  for(const x of w.cases){
  let d=entry('cases',who(x.uid)+' • '+labels[x.kind]+' • '+labels[x.state]+'\n'+x.body+(x.amount?' • '+x.amount.toLocaleString('id-ID'):'')+'\n'+x.reply)
  if(me.admin&&x.state==='pending')for(let accept of [true,false])action(d,accept?'Setujui':'Tolak',async()=>{let reply=prompt('Catatan keputusan');if(reply){await api('case/'+x.id,'POST',{accept,reply});await work()}})

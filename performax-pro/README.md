@@ -17,7 +17,7 @@ Jalankan `uvicorn api:app --host 127.0.0.1 --port 8321 --workers 1 --no-access-l
 1. Pemilik masuk, mendaftarkan email. Akun yang tidak terdaftar harus ditolak. Login pertama mengikat sub Google. Akun Google dengan email pihak ketiga di luar Gmail dan Workspace belum didukung.
 2. Karyawan mulai shift lalu centang izin berbagi. Periksa waktu, titik dan akurasi di peta pemilik. Geser lokasi perangkat uji. Browser mengirim saat ada perubahan maksimal sekali per lima detik. SSE memberi tahu admin, pemeriksaan tambahan setiap 15 detik.
 3. Putuskan jaringan, cabut izin, dan kunci layar pada perangkat uji. Data lebih dari 60 detik ditandai lama pada pembaruan berikutnya. Browser tidak bisa membedakan semua penyebab sinyal hilang. Koneksi terputus atau tab tertutup tidak otomatis mengakhiri shift.
-4. Hentikan berbagi atau akhiri shift untuk menghapus titik. Keluar juga mengakhiri shift. Riwayat 100 shift terakhir menampilkan waktu. Tidak ada riwayat rute. Jika pekerja lupa keluar, titik terakhir bisa tersimpan sampai shift diakhiri atau akun dicabut.
+4. Hentikan berbagi atau akhiri shift untuk menghapus titik. Keluar juga mengakhiri shift. Riwayat 100 shift terakhir menampilkan waktu. Riwayat rute opsional disimpan hingga tujuh hari di database aktif. Salinan cadangan dapat bertahan lebih lama. Jika pekerja lupa keluar, titik terakhir bisa tersimpan sampai shift diakhiri atau akun dicabut.
 5. Cabut akses lewat admin. Akun ditandai nonaktif agar email tidak bisa otomatis didaftarkan lagi. Sesi dicabut, shift ditutup, riwayat jam kerja tetap ada.
 
 ## Batas rilis

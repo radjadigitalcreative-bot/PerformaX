@@ -207,3 +207,53 @@ class Work(unittest.TestCase):
         self.assertEqual(self.b.get(q+'?uid='+str(self.uid)).status_code,403)
         for fmt,magic in [('xlsx',b'PK'),('pdf',b'%PDF')]:
             self.assertTrue(self.a.get(q+'?fmt='+fmt+'&uid='+str(self.uid)).content.startswith(magic))
+
+    def test_receipts(self):
+        self.a.post('/api/case',json=dict(kind='loan',body='Uji',amount=50000))
+        cid=self.work(self.a)['cases'][0]['id']
+        pay=lambda c,amt,ref,out=False:c.post('/api/receipt/'+str(cid),json=dict(ref=ref,amount=amt,payout=out)).status_code
+        self.assertEqual(pay(self.owner,50000,'OUT',True),404)
+        self.owner.post('/api/case/'+str(cid),json=dict(accept=True,reply='OK'))
+        self.assertEqual(pay(self.a,50000,'OUT',True),403)
+        self.assertEqual(pay(self.owner,50000,'OUT',True),200)
+        self.assertEqual(pay(self.owner,50000,'OUT2',True),409)
+        self.assertEqual(pay(self.owner,20000,'IN1'),200)
+        self.assertEqual(pay(self.owner,20000,'in1'),409)
+        self.assertEqual(pay(self.owner,31000,'IN2'),409)
+        self.assertEqual(self.work(self.a)['loans'][0]['balance'],30000)
+        self.assertFalse(self.work(self.b)['loans'])
+
+    def test_manual_review(self):
+        self.assertEqual(self.a.post('/api/presence').status_code,409)
+        self.a.post('/api/shift/start')
+        for finish in [False,True]:
+            key=self.a.post('/api/presence').json()['key']
+            p='/api/presence/'+key
+            clip=bytes.fromhex('1a45dfa3')
+            self.assertEqual(self.a.post(p,content=b'bad').status_code,415)
+            self.assertEqual(self.a.post(p,content=clip).status_code,200)
+            self.assertEqual(self.a.post(p,content=clip).status_code,409)
+            self.assertFalse(self.work(self.b)['reviews'])
+            url=f'/api/presence/{self.uid}/{key}'
+            self.assertEqual(self.b.get(url).status_code,403)
+            self.assertEqual(self.owner.get(url).content,clip)
+            if finish:
+                self.a.post('/api/shift/stop')
+            else:
+                self.assertEqual(self.owner.post(url+'/true').status_code,200)
+            self.assertEqual(self.owner.get(url).status_code,404)
+
+    def test_rotation(self):
+        import backup,tempfile,sqlite3
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            db=Path(d)/'tmp.db'
+            with sqlite3.connect(db) as c:
+                c.execute('create table probe(id integer)')
+            for _ in range(3):
+                backup.backup(db)
+            saved=list((db.parent/'backups').glob('*.db'))
+            self.assertEqual(len(saved),2)
+            for file in saved:
+                with sqlite3.connect(file) as c:
+                    self.assertEqual(c.execute('select count(*) from probe').fetchone()[0],0)

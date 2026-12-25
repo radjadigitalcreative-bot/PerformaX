@@ -29,3 +29,9 @@ Pemilik dapat menambah titik dan radius cabang. Pemeriksaan koordinat tunggal be
 ## Ringkasan otomatis pilihan Owner
 
 Setiap sumber awalnya hanya meneruskan peringatan asli. Untuk mengaktifkan ringkasan tambahan centang opsi AI otomatis saat menerbitkan token sumber, setelah memastikan isi webhook boleh diteruskan ke penyedia model. Maksimum 20 kejadian unik per menit per sumber. Bila AI gagal, pesan asli tetap ada. Sumber wajib mengirim data yang sudah disaring tanpa identitas pelanggan, kredensial, isi transaksi, atau data sensitif. Pemilik bisa mencabut sumber. Perubahan pilihan penerima memerlukan rotasi token. Gunakan koneksi HTTPS dan pengelola rahasia di server aplikasi masing-masing.
+
+## Pemeriksaan sukarela dan pinjaman
+
+Pemeriksaan video berlangsung setelah shift dimulai dan memerlukan persetujuan. Owner membandingkan wajah dan gerakan secara manual. Tidak ada pengenalan biometrik otomatis atau jaminan anti-replay. Antrean WebM satu worker berada di RAM, maksimal 32 video. Akses berakhir setelah 15 menit atau lebih awal saat dibatalkan, ditinjau, atau shift selesai. Perangkat yang sudah memuat video bisa memiliki salinan. Jangan gunakan hasil sebagai dasar sanksi otomatis.
+
+Hanya Owner mencatat pencairan penuh dan cicilan yang sudah diterima dengan referensi unik per pinjaman. Simulasi gaji tetap terpisah dari saldo. Tidak ada transfer dana. Cadangan SQLite lokal memakai backup.py, dua salinan terakhir. Lindungi direktori data dan cadangan. Login ditutup ketika konfigurasi OAuth belum ada.

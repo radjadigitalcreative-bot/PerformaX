@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS rules(kind TEXT PRIMARY KEY,body TEXT,minutes INTEGER
 CREATE TABLE IF NOT EXISTS device_state(sid INTEGER PRIMARY KEY,state TEXT,changed INTEGER);
 CREATE TABLE IF NOT EXISTS links(code TEXT PRIMARY KEY,uid INTEGER,expires INTEGER,session TEXT);
 CREATE TABLE IF NOT EXISTS devices(token TEXT PRIMARY KEY,uid INTEGER,session TEXT);
+CREATE TABLE IF NOT EXISTS payments(cid INTEGER,ref TEXT,amount INTEGER,created INTEGER,actor INTEGER,PRIMARY KEY(cid,ref));
 CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY,uid INTEGER,kind TEXT,body TEXT,amount INTEGER,created INTEGER,state TEXT,reply TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS sources(app TEXT PRIMARY KEY,token TEXT,targets TEXT,template TEXT);
 CREATE TABLE IF NOT EXISTS ai_sources(app TEXT PRIMARY KEY);
@@ -90,6 +91,10 @@ class Case(BaseModel):
     kind:Literal['leave','overtime','resign','loan','report','appeal','salary','bonus','deduction','violation','kpi']
     body:str=Field(min_length=1,max_length=500)
     amount:int=Field(default=0,ge=0,le=10**12)
+class Receipt(BaseModel):
+    ref:str=Field(pattern=r'^[a-zA-Z0-9_./-]{3,60}$')
+    amount:int=Field(gt=0,le=10**12)
+    payout:bool=False
 class Decision(BaseModel):
     accept:bool
     reply:str=Field(min_length=1,max_length=500)
@@ -120,6 +125,8 @@ def tick(c,t):
     import teamwork, tracking
     teamwork.escalate(c,t)
     tracking.cleanup(c,t)
+    import presence
+    presence.expire(t)
     for j in c.execute("""SELECT r.* FROM recurring r JOIN staff s ON r.uid=s.id
       WHERE s.active=1 AND r.due-r.days*86400<=?""",(t,)).fetchall():
         period=86400*j['days']
@@ -195,6 +202,13 @@ def install(app,db,auth,notify,now,digest,cookie):
                 scope='uid=?' if table=='inbox' or not u['admin'] else '1=?'
                 arg=u['id'] if scope=='uid=?' else 1
                 out[table]=[dict(r) for r in c.execute('SELECT * FROM '+table+' WHERE '+scope+' ORDER BY id DESC LIMIT 100',(arg,))]
+            import presence
+            out["reviews"]=[dict(uid=k,sid=v["sid"],gesture=v["gesture"],key=v["key"]) for k,v in list(presence.pending.items()) if u["admin"] and "clip" in v and v["until"]>now()]
+            out['loans']=[]
+            for loan in c.execute("""SELECT id,uid,amount FROM cases WHERE kind='loan' AND state='approved'
+                AND (uid=? OR ?=1) ORDER BY id DESC""",(u['id'],u['admin'])):
+                history=[dict(r) for r in c.execute('SELECT ref,amount,created FROM payments WHERE cid=? ORDER BY rowid',(loan['id'],))]
+                out['loans'].append(dict(loan,history=history,balance=sum(r['amount'] for r in history)))
             for row in out['cases']:
                 if row['kind']=='overtime':
                     duration=c.execute('SELECT minutes FROM overtime_minutes WHERE cid=?',(row['id'],)).fetchone()
@@ -274,6 +288,8 @@ def install(app,db,auth,notify,now,digest,cookie):
             u=auth(c,request)
             if bool(u['admin'])!=(data.kind in ('salary','bonus','deduction','violation','kpi')):
                 raise HTTPException(403)
+            if data.kind=='loan' and not data.amount:
+                raise HTTPException(422,'Isi nilai pinjaman')
             uid=data.uid if u['admin'] else u['id']
             valid(c,uid)
             c.execute('INSERT INTO cases(uid,kind,body,amount,created,state) VALUES(?,?,?,?,?,?)',
@@ -290,6 +306,22 @@ def install(app,db,auth,notify,now,digest,cookie):
                 c.execute("UPDATE cases SET body=? WHERE id=(SELECT max(id) FROM cases)",
                           ('Shift #'+str(data.pid)+' '+plan['branch']+' • '+data.body,))
             send(c,uid if u['admin'] else owner(c),'hr' ,'Ada catatan HR baru. Buka menu administrasi.')
+        return True
+
+    @app.post('/api/receipt/{cid}')
+    async def receipt(cid:int,data:Receipt,request:Request):
+        with change() as c:
+            u=auth(c,request,True)
+            loan=c.execute("SELECT * FROM cases WHERE id=? AND kind='loan' AND state='approved'",(cid,)).fetchone()
+            if not loan:
+                raise HTTPException(404)
+            count,balance=c.execute('SELECT count(*),coalesce(sum(amount),0) FROM payments WHERE cid=?',(cid,)).fetchone()
+            if (data.payout and (count or data.amount!=loan['amount'])) or (not data.payout and data.amount>balance):
+                raise HTTPException(409,'Periksa pencairan dan sisa saldo')
+            if not c.execute('INSERT OR IGNORE INTO payments VALUES(?,?,?,?,?)',
+                    (cid,data.ref.upper(),data.amount if data.payout else -data.amount,now(),u['id'])).rowcount:
+                raise HTTPException(409,'Referensi sudah tercatat')
+            send(c,loan['uid'],'hr','Ada perubahan saldo pinjaman. Periksa riwayat transaksi.')
         return True
 
     @app.post('/api/case/{cid}')
