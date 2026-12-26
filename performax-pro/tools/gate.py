@@ -71,11 +71,38 @@ page="""<!doctype html><html lang=id><meta charset=utf-8><meta name=viewport con
 <script nonce="NONCE">
 const el=id=>document.getElementById(id),msg=el('msg'),btn=el('send')
 let w,g,t
-async function read(id){let f=el(id).files[0];if(!f||f.size>64000)throw Error();return JSON.parse(await f.text())}
-async function ready(){
- if(!el('w').files.length||!el('g').files.length)return
- try{w=await read('w');g=await read('g');if(!w.web?.client_id||!g.project_info)throw Error()}
- catch{msg.textContent='Periksa urutan dan format kedua file JSON.';return}
+const parts={},seq={w:0,g:0}
+function parseFile(s){
+ let v=JSON.parse(s.trim())
+ if(typeof v==='string')v=JSON.parse(v.trim())
+ if(v?.installed)throw Error('Ini OAuth Android/Desktop. Pilih JSON dari Performax Pro Web (Web application).')
+ if(v?.web){
+  let c=v.web
+  if(!c.client_id?.startsWith('1085595093828-')||c.project_id!=='radja-digital-creative')throw Error('Pilih OAuth Web proyek Radja Digital Creative.')
+  if(!c.client_secret)throw Error('Client Secret tidak ada. Gunakan JSON Web asli.')
+  if(!c.redirect_uris?.includes(location.origin+'/callback'))throw Error('Callback Pro belum tercantum. Unduh ulang JSON Performax Pro Web.')
+  return v
+ }
+ if(v?.project_info){
+  if(!v.client?.some(i=>i.client_info?.android_client_info?.package_name==='id.rdc.performaxpro'))throw Error('Unduh google-services.json untuk id.rdc.performaxpro.')
+  return v
+ }
+ throw Error('Gunakan JSON OAuth Web atau google-services.json asli.')
+}
+async function ready(e){
+ let id=e.target.id,version=++seq[id],f=e.target.files[0],label=id==='w'?'File 1':'File 2'
+ delete parts[id]
+ if(!f)return
+ if(!f.size||f.size>64000){msg.textContent=label+' kosong atau melebihi 64 KB.';return}
+ try{
+  let v=parseFile(await f.text())
+  if(version!==seq[id])return
+  parts[id]=v
+ }catch(err){msg.textContent=label+' — '+(err instanceof SyntaxError?'JSON tidak valid. Unduh ulang file asli.':err instanceof DOMException?'Gagal membaca file. Simpan di Download HP dan buka lewat Chrome.':err.message);return}
+ let all=Object.values(parts)
+ w=all.find(v=>v.web);g=all.find(v=>v.project_info)
+ if(!w||!g){msg.textContent=(w?'OAuth Web terbaca. Pilih google-services.json.':'Firebase terbaca. Pilih JSON OAuth Web.') ;return}
+ if(!window.google?.accounts?.id){msg.textContent='Login Google belum termuat. Buka di Chrome, muat ulang lalu pilih file lagi.';return}
  el('w').disabled=el('g').disabled=true
  msg.textContent='Masuk dengan akun pemilik RDC. Jika tombol tidak muncul, buka di Chrome dan muat ulang.'
  google.accounts.id.initialize({client_id:w.web.client_id,nonce:'NONCE',callback:r=>{t=r.credential;btn.disabled=false;msg.textContent='Tekan Kirim untuk melanjutkan.'}})
@@ -84,6 +111,6 @@ async function ready(){
 el('w').onchange=el('g').onchange=ready
 btn.onclick=async()=>{btn.disabled=true;msg.textContent='Mengirim…'
 try{let r=await fetch('/impor-pro',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({w,g,t})})
-msg.textContent=await r.text();if(r.ok){w=g=t=null;document.querySelectorAll('input').forEach(a=>a.value='');el('login').replaceChildren();btn.remove()}else btn.disabled=false}
+msg.textContent=await r.text();if(r.ok){w=g=t=null;delete parts.w;delete parts.g;document.querySelectorAll('input').forEach(a=>a.value='');el('login').replaceChildren();btn.remove()}else btn.disabled=false}
 catch{msg.textContent='Koneksi terputus. Muat ulang untuk cek status.'}}
 </script><script src="https://accounts.google.com/gsi/client" async></script></html>"""
