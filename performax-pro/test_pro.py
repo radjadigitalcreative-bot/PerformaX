@@ -7,6 +7,7 @@ os.environ.update(PRO_DB=tmp.name+'/test.db',PRO_ORIGIN='https://testserver',GOO
  GOOGLE_CLIENT_SECRET='unused',PRO_OWNER='admin@gmail.com')
 for key in ("PRO_AI_URL","PRO_AI_KEY","PRO_AI_MODEL","PRO_FCM_PROJECT"):
     os.environ.pop(key,None)
+os.environ["PRO_DEVICE_LOCK"]="0"
 import api
 def browser():
     return TestClient(api.app,base_url=api.origin,headers={'Origin':api.origin},follow_redirects=False)

@@ -201,6 +201,8 @@ def install(app,db,auth,notify,now,digest,cookie):
         with db() as c:
             u=auth(c,request)
             out={}
+            import access
+            out["security"]=access.view(c,u)
             for table in ['jobs','plans','cases','inbox']:
                 scope='uid=?' if table=='inbox' or not u['admin'] else '1=?'
                 arg=u['id'] if scope=='uid=?' else 1
@@ -218,6 +220,8 @@ def install(app,db,auth,notify,now,digest,cookie):
                     if duration:
                         row['body']+=' • '+str(duration[0])+' menit'
             out['zones']=[r[0] for r in c.execute('SELECT name FROM sites')]
+            if not u['admin']:
+                out['zones']=[z for z in out['zones'] if any(p['branch']==z for p in out['plans'])]
             if u['admin']:
                 out["overview"]=manager.dashboard(c,now())
                 out['sites']=[dict(r) for r in c.execute('SELECT * FROM sites')]
@@ -437,6 +441,9 @@ def install(app,db,auth,notify,now,digest,cookie):
 
     @app.post('/api/link')
     async def link(request:Request):
+        import access
+        if access.strict():
+            raise HTTPException(403)
         code=secrets.token_urlsafe(20)
         with db(True) as c:
             u=auth(c,request)
@@ -446,6 +453,9 @@ def install(app,db,auth,notify,now,digest,cookie):
 
     @app.post('/pair')
     async def pair(data:Pair):
+        import access
+        if access.strict():
+            raise HTTPException(403)
         token=secrets.token_urlsafe(32)
         with db(True) as c:
             r=c.execute('DELETE FROM links WHERE code=? AND expires>? RETURNING *',(digest(data.code),now())).fetchone()

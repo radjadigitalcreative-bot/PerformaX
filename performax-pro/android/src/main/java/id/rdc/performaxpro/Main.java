@@ -63,7 +63,10 @@ public class Main extends Activity {
   if(request!=71||result!=RESULT_OK||nonce==null)return;
   try{
    String jwt=Identity.getSignInClient(this).getSignInCredentialFromIntent(intent).getGoogleIdToken();
-   JSONObject data=new JSONObject().put("nonce",nonce).put("token",jwt);
+   SharedPreferences installation=getSharedPreferences("installation",MODE_PRIVATE);
+   String id=installation.getString("id",null);
+   if(id==null){id=java.util.UUID.randomUUID().toString();installation.edit().putString("id",id).apply();}
+   JSONObject data=new JSONObject().put("installation",id).put("nonce",nonce).put("token",jwt);
    nonce=null;
    Pro.io.execute(()->{try{
     String session=new JSONObject(Pro.call("/api/android/signin",data)).getString("token");
@@ -134,6 +137,22 @@ public class Main extends Activity {
    }else button("Akhiri shift",()->{stopService(new Intent(this,Tracker.class));post("shift/stop",new JSONObject());});
    button("Laporan harian",()->note("case"));
   }
+  JSONObject security=w.optJSONObject("security");
+  if(admin&&security!=null){
+   JSONArray pending=security.optJSONArray("requests"),team=security.optJSONArray("team");
+   for(int i=0;i<pending.length();i++){
+    JSONObject r=pending.optJSONObject(i);
+    String name="#"+r.optInt("uid");
+    for(int k=0;k<team.length();k++)if(team.optJSONObject(k).optInt("id")==r.optInt("uid"))name=team.optJSONObject(k).optString("name");
+    String desc=name+" • "+r.optString("kind")+" #"+r.optInt("id");
+    label(desc,18);
+    button("Tinjau perangkat",()->new AlertDialog.Builder(this).setTitle(desc)
+      .setMessage("Pastikan identitas karyawan. Persetujuan mengakhiri sesi dan shift lama.")
+      .setPositiveButton("Setujui",(d,n)->post("security/"+r.optInt("uid")+"/allow/"+r.optInt("id"),new JSONObject()))
+      .setNegativeButton("Tolak",(d,n)->post("security/"+r.optInt("uid")+"/deny/"+r.optInt("id"),new JSONObject()))
+      .setNeutralButton("Batal",null).show());
+   }
+  }
   label("Tugas",20);
   JSONArray jobs=w.optJSONArray("jobs");
   for(int i=0;i<jobs.length();i++){
@@ -182,16 +201,8 @@ public class Main extends Activity {
   if(!Pro.base.startsWith("https://")){say("Build belum dikonfigurasi untuk server HTTPS.");return;}
   if(!Pro.prefs.contains("token"))button("Masuk dengan Google",this::login);
   if(!Pro.prefs.contains("token")){
-   label("Alternatif sambungan lewat portal. Pilih Profil lalu Sambungkan Android lalu tempel kode satu kali di sini.",16);
-   EditText e=new EditText(this);e.setHint("Kode perangkat");e.setSingleLine();e.setTextColor(INK);e.setBackground(shape(this,Color.WHITE,14));e.setPadding(d(16),d(14),d(16),d(14));page.addView(e);
-   button("Sambungkan",()->{
-    String code=e.getText().toString().trim();e.setText("");
-    Pro.io.execute(()->{try{
-     String push=Pro.firebase?Tasks.await(FirebaseMessaging.getInstance().getToken(),10,TimeUnit.SECONDS):"";
-     JSONObject r=new JSONObject(Pro.call("/pair",new JSONObject().put("code",code).put("push",push)));
-     Pro.prefs.edit().putString("token",r.getString("token")).apply();runOnUiThread(this::recreate);
-    }catch(Exception ex){say("Gagal tersambung. Cek kode dan jaringan.");}});
-   });return;
+   label("Perangkat baru perlu persetujuan Owner. Setelah disetujui, masuk kembali.",16);
+   return;
   }
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);

@@ -310,3 +310,31 @@ class Work(unittest.TestCase):
         old=dict(observed=100,lat=-6,lon=106,accuracy=10)
         self.assertTrue(tracking.jump(old,tracking.Sample(observed=110,lat=-7,lon=106,accuracy=10)))
         self.assertFalse(tracking.jump(old,tracking.Sample(observed=110,lat=-6.001,lon=106,accuracy=10)))
+
+    def test_access_lock(self):
+        from unittest.mock import patch
+        u=self.uid
+        email=next(x for x in self.owner.get('/api/team').json() if x['id']==u)['email']
+        with patch.dict('os.environ',PRO_DEVICE_LOCK='1'):
+            for device in [self.a,self.phone]:
+                self.assertEqual(signin(device,email,email),'/?pending')
+                req=next(x for x in self.work(self.owner)['security']['requests'] if x['uid']==u)
+                url=f"/api/security/{u}/allow/{req['id']}"
+                self.assertEqual(self.b.post(url).status_code,403)
+                self.assertEqual(self.owner.post(url).status_code,200)
+                self.assertEqual(signin(device,email,email),'/')
+                self.assertEqual(device.get('/api/me').status_code,200)
+            self.assertEqual(self.a.get('/api/me').status_code,401)
+            self.assertEqual(self.phone.post('/pair',json=dict(code='z'*32)).status_code,403)
+            self.assertTrue(self.mail(self.owner,'security'))
+
+    def test_scope(self):
+        for uid,company in zip(self.ids,['A','B']):
+            self.owner.post('/api/unit/'+str(uid),json=dict(company=company,branch='One'))
+        for title in ('Direktur','Manager','HRD','Finance','Supervisor'):
+            url=f'/api/security/{self.uid}/role/'+title
+            self.assertEqual(self.owner.post(url).status_code,200)
+            self.assertNotIn(self.ids[1],[x['id'] for x in self.work(self.a)['security']['team']])
+            self.assertEqual(self.a.post(url).status_code,403)
+        self.owner.post('/api/unit/'+str(self.uid),json=dict(company='B',branch='One'))
+        self.assertEqual(self.work(self.a)['security']['role'],'Karyawan')

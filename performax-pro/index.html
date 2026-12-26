@@ -9,7 +9,7 @@
 <article id="outbox" hidden><h2>Catatan offline</h2><p>Pengajuan menunggu tinjauan Owner. Jam kerja resmi tidak berubah otomatis.</p><select id="offlineKind"><option value="start">Masuk</option><option value="stop">Pulang</option><option value="report">Laporan</option></select><textarea id="offlineNote" maxlength="350" placeholder="Catatan tanpa informasi sensitif"></textarea><button id="saveLocal">Simpan di perangkat</button><p id="pendingCount"></p><button id="retryLocal">Kirim ulang</button></article><article id="welcome" hidden><b>PORTAL KARYAWAN</b><h1>Selamat datang</h1><p>Gunakan akun Google pribadi yang sudah didaftarkan oleh pengelola tim.</p><a class="btn" href="/login">Masuk dengan Google</a></article>
 <section id="workspace" hidden>
 <span id="status" role="status"></span><h1 id="heading"></h1><p id="today"></p>
-<div id="home" hidden><div class="hero"><svg class="waves" aria-hidden="true" viewBox="0 0 320 230" preserveAspectRatio="none" fill="none"></svg><div id="heroBody"></div></div><div id="shortcuts"></div><div id="quickJobs"><div class="row"><h2>Tugas hari ini</h2><button id="all" class="plain">Lihat semua</button></div><div id="homeList" class="surface"></div></div></div>
+<details id="securityPanel" hidden><summary>Hak akses dan keamanan</summary><div id="security"></div></details><div id="home" hidden><div class="hero"><svg class="waves" aria-hidden="true" viewBox="0 0 320 230" preserveAspectRatio="none" fill="none"></svg><div id="heroBody"></div></div><div id="shortcuts"></div><div id="quickJobs"><div class="row"><h2>Tugas hari ini</h2><button id="all" class="plain">Lihat semua</button></div><div id="homeList" class="surface"></div></div></div>
 <article id="profileCard" hidden><h2>Akun saya</h2><p id="identity"></p><button id="logout" class="alt" hidden>Keluar</button></article>
 <style>
 #panel textarea,#panel select{font:inherit;padding:10px;border-radius:10px;border:1px solid #ccd7df;width:100%;background:white;color:#142540}
@@ -158,7 +158,7 @@ async function api(path,method='GET',value){
  return r.redirected?null:r.json()
 }
 function stop(){epoch++;if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;$('consent').checked=false;$('position').textContent='Lokasi tidak dibagikan.'}
-function reset(){localStorage.removeItem('pro.account');$('outbox').hidden=true;$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
+function reset(){$('security').replaceChildren();delete $('security').dataset.last;localStorage.removeItem('pro.account');$('outbox').hidden=true;$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
 function text(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
 function render(rows){staff=rows;
  layer.clearLayers();$('list').replaceChildren()
@@ -229,7 +229,7 @@ window.onunhandledrejection=e=>info(e.reason.message)
 window.addEventListener('pagehide',()=>{stop();events?.close()})
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 async function boot(){
- if(location.search)info('Akun ditolak. Periksa email terdaftar dan izin Google.')
+ if(location.search==='?pending')info('Menunggu persetujuan perangkat oleh Owner. Masuk lagi setelah disetujui.');else if(location.search)info('Akun ditolak. Periksa email terdaftar dan izin Google.')
  const r=await fetch('/api/me');if(r.status===401){reset();return}
  if(!r.ok){let e=await r.json().catch(()=>({}));if(typeof e.detail==='string'&&e.detail!=='Conflict')throw Error(e.detail)}
  if(!r.ok)throw Error('Layanan belum siap.')
@@ -377,7 +377,7 @@ async function work(){
  d.append(a,b,' menit ',c,' Aktif ')
  action(d,'Simpan aturan',async()=>{await api('rule','POST',{kind:r.kind,body:a.value,minutes:+b.value,enabled:c.checked});popup('Aturan tersimpan')})
  }
- overview(w.overview);currentWork=w;display();$('panel').hidden=false
+ securityView(w.security);overview(w.overview);currentWork=w;display();$('panel').hidden=false
 }
 
 const icons={
@@ -443,11 +443,12 @@ function display(scroll=false){
  $('avatar').textContent=me.name.trim().slice(0,1).toUpperCase()||'P'
  $('identity').textContent=me.name+' • '+me.email
  $('profileCard').hidden=page!=='profile'
+ $('securityPanel').hidden=!isHome&&!['team','profile'].includes(page)
  $('home').hidden=!isHome
  $('owner').hidden=!me.admin||!['home','team'].includes(page)
  $('worker').hidden=me.admin||page!=='attendance'
  $('history').closest('details').hidden=!['attendance','team'].includes(page)
- const visible={jobs:['jobs'],mail:['mail','sources'],performance:['totals'],pay:['totals'],plans:['plans'],hr:['hr'],profile:['connect'],rules:['rules']}[page]||[]
+ const visible={jobs:['jobs'],mail:['mail','sources'],performance:['totals'],pay:['totals'],plans:['plans'],hr:['hr'],profile:[],rules:['rules']}[page]||[]
  for(const id of sections){
   let el=$(id).closest('details')
   el.hidden=!visible.includes(id)||(!me.admin&&el.hasAttribute('data-admin'))
@@ -726,6 +727,35 @@ $('draftJob').onclick=async()=>{
   f.due.value=new Date(Date.now()+(7+x.hours)*3600000).toISOString().slice(0,16)
   popup('Periksa penerima dan tenggat sebelum mengirim.')
  }catch(e){popup(e.message)}
+}
+function securityView(s){
+ const box=$('security')
+ if(box.dataset.last===JSON.stringify(s))return
+ box.dataset.last=JSON.stringify(s);box.replaceChildren()
+ box.append(text('h3','Akses • '+s.role))
+ async function change(uid,action,value){
+  if(!confirm('Konfirmasi perubahan akses #'+uid+'? Pergantian perangkat mengakhiri sesi dan shift aktif.'))return
+  try{await api('security/'+uid+'/'+action+'/'+value,'POST');await work()}catch(e){popup(e.message)}
+ }
+ for(const x of s.requests||[]){
+  const d=entry('security','Permintaan #'+x.id+' • '+s.team.find(t=>t.id===x.uid)?.name+' • '+x.kind+' • berlaku hingga '+new Date(x.expires*1000).toLocaleTimeString())
+  action(d,'Setujui perangkat',()=>change(x.uid,'allow',x.id))
+  action(d,'Tolak',()=>change(x.uid,'deny',x.id))
+ }
+ for(const x of s.team){
+  if(s.role!=='Owner'){
+   entry('security',x.name+' • '+x.branch+('working'in x?(x.working?' • aktif':' • di luar shift'):'')+('tasks'in x?' • '+x.tasks+' tugas terbuka':'')+('loans'in x?' • sisa pinjaman Rp'+x.loans.toLocaleString('id-ID'):''))
+   continue
+  }
+  const d=entry('security','#'+x.id+' '+x.name+' • '+(x.kind||'Belum terhubung'))
+  const select=document.createElement('select')
+  for(const r of ['Karyawan','Supervisor','Manager','Direktur','HRD','Finance'])select.add(new Option(r,r))
+  select.value=x.title;d.append(select)
+  action(d,'Simpan jabatan',()=>change(x.id,'role',select.value))
+  if(x.kind)action(d,'Lepas perangkat',()=>change(x.id,'release',0))
+ }
+ if(s.logs)box.append(text('h3','Riwayat keamanan'))
+ for(const x of s.logs||[])entry('security',new Date(x.created*1000).toLocaleString('id-ID')+' • #'+x.uid+' • '+x.event)
 }
 function overview(data){
  $('overview').replaceChildren()

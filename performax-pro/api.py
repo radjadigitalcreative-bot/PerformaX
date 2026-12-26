@@ -1,3 +1,4 @@
+import access
 """Performax Pro • single-site pilot, one ASGI worker."""
 import asyncio, hashlib, os, secrets, sqlite3, time
 from contextlib import contextmanager
@@ -63,7 +64,19 @@ async def guard(req, call_next):
     if req.method != 'GET' and not req.url.path.startswith('/hooks/') and req.url.path != '/pair' and req.headers.get('origin') != origin:
         from fastapi.responses import Response
         return Response(status_code=403)
+    target=req.url.path.split('/')
+    audit=req.method in ('POST','DELETE') and len(target)>2 and target[1]=='api' and target[2] in ('staff','job','case','rates','receipt','plan','shift','logout','unlink','policy','site','source','message')
+    actor=None
+    if audit:
+        with db() as c:
+            try:
+                actor=auth(c,req)['id']
+            except HTTPException:
+                pass
     res=await call_next(req)
+    if actor and 200<=res.status_code<400:
+        with db(True) as c:
+            access.log(c,actor,req.method+' '+target[2])
     res.headers.update({'Cache-Control':'no-store','X-Frame-Options':'DENY',
                         'Referrer-Policy':'strict-origin','Permissions-Policy':'geolocation=(self)',
                         'X-Content-Type-Options':'nosniff'})
@@ -74,7 +87,7 @@ def index():
     return FileResponse(Path(__file__).with_name('index.html'))
 
 @app.get('/login')
-def login():
+def login(request:Request):
     if not client or not secret:
         raise HTTPException(503,'Login Google belum diaktifkan')
     state=secrets.token_urlsafe(32)
@@ -84,6 +97,8 @@ def login():
     res=RedirectResponse('https://accounts.google.com/o/oauth2/v2/auth?'+urlencode(dict(
         response_type='code',scope='openid email',client_id=client,redirect_uri=callback,
         state=state,nonce=digest(state),prompt='select_account')))
+    if not request.cookies.get('__Host-install'):
+        res.set_cookie('__Host-install',secrets.token_urlsafe(36),secure=True,httponly=True,samesite='lax',max_age=31536000)
     res.set_cookie('__Host-state',state,secure=True,httponly=True,samesite='lax',max_age=300)
     return res
 
@@ -118,14 +133,18 @@ def complete(request:Request, state:str='',code:str=''):
         email,sub=identity(code,state)
     except (jwt.PyJWTError,ValueError,KeyError,httpx.HTTPError):
         return denied
-    return establish(email,sub,denied)
+    return establish(email,sub,denied,key=request.cookies.get('__Host-install'))
 
-def establish(email,sub,denied,native=False):
+def establish(email,sub,denied,native=False,key=None):
     with db(True) as c:
         user=c.execute('SELECT * FROM staff WHERE email=? AND active=1',(email,)).fetchone()
         if not user or user['sub'] not in (None,sub):
+            access.log(c,user['id'] if user else 0,'Identitas ditolak',True)
             return denied
         try:
+            if not access.check(c,user,key,native):
+                return RedirectResponse('/?pending') if not native else None
+            access.log(c,user['id'],'Login Android' if native else 'Login web')
             c.execute('UPDATE staff SET sub=? WHERE id=?',(sub,user['id']))
         except sqlite3.IntegrityError:
             return denied
@@ -326,6 +345,7 @@ def shell(request:Request):
     return FileResponse(Path(__file__).with_name(request.url.path[1:]))
 
 class Credential(BaseModel):
+    installation:str=Field(default='',max_length=128)
     nonce:str=Field(min_length=32,max_length=128)
     token:str=Field(min_length=20,max_length=8192)
 
@@ -350,7 +370,8 @@ def android_login(data:Credential):
         email,sub=verified(data.token,data.nonce)
     except (jwt.PyJWTError,ValueError,KeyError,TypeError,AttributeError):
         raise HTTPException(403)
-    result=establish(email,sub,None,True)
+    result=establish(email,sub,None,True,data.installation)
     if not result:
         raise HTTPException(403)
     return result
+access.install(app,db,auth,notify,finish)

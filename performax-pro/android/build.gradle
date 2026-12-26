@@ -6,8 +6,8 @@ android {
   applicationId 'id.rdc.performaxpro'
   minSdk 28
   targetSdk 35
-  versionCode 2
-  versionName '0.2.0'
+  versionCode 3
+  versionName '0.3.0'
   ['PRO_ORIGIN','PROJECT_ID','APP_ID','API_KEY','SENDER_ID'].each { key ->
    def value=System.getenv(key) ?: (key=='PRO_ORIGIN' ? 'https://performaxpro.radjadigitalcreative.com' : '')
    if (value.contains('"') || value.contains('\\')) throw new GradleException('Invalid '+key)
