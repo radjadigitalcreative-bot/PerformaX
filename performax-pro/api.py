@@ -92,10 +92,13 @@ def identity(code,state):
         client_secret=secret,redirect_uri=callback,grant_type='authorization_code'),timeout=8)
     r.raise_for_status()
     token=r.json()['id_token']
+    return verified(token,digest(state))
+
+def verified(token,nonce):
     claims=jwt.decode(token,keys.get_signing_key_from_jwt(token).key,algorithms=['RS256'],
         audience=client,issuer=['https://accounts.google.com','accounts.google.com'],
         options={'require':['exp','iat','sub','email','nonce']})
-    if claims['nonce']!=digest(state) or claims.get('email_verified') is not True:
+    if claims['nonce']!=nonce or claims.get('email_verified') is not True:
         raise ValueError()
     if not claims['email'].lower().endswith('@gmail.com') and not claims.get('hd'):
         raise ValueError()
@@ -115,6 +118,9 @@ def complete(request:Request, state:str='',code:str=''):
         email,sub=identity(code,state)
     except (jwt.PyJWTError,ValueError,KeyError,httpx.HTTPError):
         return denied
+    return establish(email,sub,denied)
+
+def establish(email,sub,denied,native=False):
     with db(True) as c:
         user=c.execute('SELECT * FROM staff WHERE email=? AND active=1',(email,)).fetchone()
         if not user or user['sub'] not in (None,sub):
@@ -126,6 +132,8 @@ def complete(request:Request, state:str='',code:str=''):
         token=secrets.token_urlsafe(32)
         c.execute('DELETE FROM sessions WHERE expires<=?',(now(),))
         c.execute('INSERT INTO sessions VALUES(?,?,?)',(digest(token),user['id'],now()+43200))
+    if native:
+        return {'token':token}
     res=RedirectResponse('/')
     res.delete_cookie('__Host-state',secure=True)
     res.set_cookie(cookie,token,max_age=43200,secure=True,httponly=True,samesite='lax')
@@ -150,7 +158,7 @@ def me(request:Request):
     with db() as c:
         u=auth(c,request)
         s=c.execute('SELECT id,start,EXISTS(SELECT 1 FROM opted WHERE sid=shifts.id) AS trail FROM shifts WHERE uid=? AND finish IS NULL',(u['id'],)).fetchone()
-        return dict(name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
+        return dict(account=digest('offline:'+str(u['id'])+u['email']),name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
 
 @app.post('/api/logout')
 async def logout(request:Request):
@@ -236,6 +244,9 @@ async def position(sid:int, request:Request, fix:Fix|None=None):
         else:
             if not -5<=time.time()-fix.observed<=45:
                 raise HTTPException(422)
+            previous=c.execute("select * from shifts where id=? and uid=? and finish is null",args).fetchone()
+            if previous and tracking.jump(previous,fix):
+                operations.send(c,operations.owner(c),'gps_check',u['name']+' • Perpindahan GPS tidak wajar. Periksa kualitas sinyal.',False,'jump:'+str(sid)+':'+str(now()//600))
             r=c.execute("""UPDATE shifts SET lat=?,lon=?,accuracy=?,observed=?,status='live'
               WHERE id=? AND uid=? AND finish IS NULL AND start<=? AND coalesce(observed,0)<?""",
               (fix.lat,fix.lon,fix.accuracy,fix.observed,*args,fix.observed,fix.observed))
@@ -307,3 +318,39 @@ reports.install(app,db,auth,now)
 
 import presence
 presence.install(app,db,auth,notify,now)
+
+@app.get('/sw.js')
+@app.get('/manifest.webmanifest')
+@app.get('/pro.svg')
+def shell(request:Request):
+    return FileResponse(Path(__file__).with_name(request.url.path[1:]))
+
+class Credential(BaseModel):
+    nonce:str=Field(min_length=32,max_length=128)
+    token:str=Field(min_length=20,max_length=8192)
+
+@app.post('/api/android/challenge')
+def android_challenge():
+    if not client:
+        raise HTTPException(503)
+    nonce=secrets.token_urlsafe(32)
+    with db(True) as c:
+        c.execute('DELETE FROM challenges WHERE expires<=?',(now(),))
+        c.execute('INSERT INTO challenges VALUES(?,?)',(digest('android:'+nonce),now()+180))
+    return dict(nonce=nonce,client=client)
+
+@app.post('/api/android/signin')
+def android_login(data:Credential):
+    if not client:
+        raise HTTPException(503)
+    with db(True) as c:
+        if not c.execute('DELETE FROM challenges WHERE state=? AND expires>?',(digest('android:'+data.nonce),now())).rowcount:
+            raise HTTPException(403)
+    try:
+        email,sub=verified(data.token,data.nonce)
+    except (jwt.PyJWTError,ValueError,KeyError,TypeError,AttributeError):
+        raise HTTPException(403)
+    result=establish(email,sub,None,True)
+    if not result:
+        raise HTTPException(403)
+    return result

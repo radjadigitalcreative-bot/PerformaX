@@ -39,6 +39,8 @@ def record(c,u,sid,fix,t,live=True):
         return
     outside=int(d>site['radius'])
     prev=c.execute('SELECT outside FROM boundary WHERE sid=?',(sid,)).fetchone()
+    if prev and prev[0] and not outside:
+        send(c,owner(c),"boundary",u["name"]+" kembali ke radius "+site["name"],False,"return:%s:%s"%(sid,t//300))
     if outside and not (prev and prev[0]):
         send(c,owner(c),'boundary',u['name']+' terdeteksi di luar radius '+site['name']+'. Verifikasi dengan karyawan.',False,'radius:%s:%s'%(sid,t//300))
     c.execute('INSERT OR REPLACE INTO boundary VALUES(?,?)',(sid,outside))
@@ -88,3 +90,13 @@ def install(app,db,auth,notify,now):
             return [dict(r) for r in c.execute('''SELECT sid,observed,lat,lon,accuracy FROM trail
                 JOIN (SELECT id,uid FROM shifts) s ON s.id=sid WHERE s.uid=? AND observed>=?
                 ORDER BY observed DESC LIMIT 20000''',(uid,now()-7*86400,))]
+
+def jump(old,fix):
+    if old['observed'] is None or old['lat'] is None:
+        return False
+    elapsed=fix.observed-old['observed']
+    if not 0<elapsed<180:
+        return False
+    a,b,x,y=map(math.radians,(old['lat'],old['lon'],fix.lat,fix.lon))
+    d=12742000*math.asin(math.sqrt(min(1,math.sin((a-x)/2)**2+math.cos(a)*math.cos(x)*math.sin((b-y)/2)**2)))
+    return d-old['accuracy']-fix.accuracy>max(500,elapsed*90)

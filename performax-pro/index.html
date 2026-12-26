@@ -1,12 +1,12 @@
 <!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Performax Pro · Tim</title>
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#07483c"><title>Performax Pro · Tim</title>
 <link rel="stylesheet" href="/leaflet.css">
 <style>
 [hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#142540;font:15px/1.5 system-ui}main,header{max-width:1120px;margin:auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #d8dfea;font-weight:800;font-size:21px}b{color:#006c63}small,p{color:#50607a}small{font-size:13px}h1{letter-spacing:-1px;font-size:clamp(26px,4vw,38px);line-height:1.15;margin:12px 0}h2{font-size:18px}article,details{background:white;padding:22px;border:1px solid #dce4ec;border-radius:18px;margin:14px 0}button,a.btn,input{font:inherit;padding:12px 15px;border:1px solid #d5dfe8;border-radius:10px}button,a.btn{background:#006c63;color:white;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;border:0}button.alt{background:#e8edf5;color:#263958;font-size:14px}.remove{color:#9b3343;background:#fff1f1;font-size:13px}#map{height:420px;border-radius:14px;background:#dce8e8}#list>div,#history>div{padding:14px 0;border-bottom:1px solid #e5ebf1;overflow-wrap:anywhere}#list span{cursor:pointer;min-width:0;flex:1}#list small{display:block}form{display:flex;gap:10px;flex-wrap:wrap}input{min-width:0;flex:1 1 200px}#message{color:#a23a22}#welcome{max-width:520px;margin:9vh auto;padding:36px}summary{cursor:pointer;font-weight:600}#status{font-size:14px;color:#375778}#consent{width:18px;height:18px}label{display:block;margin:18px 0}button:disabled{opacity:.55}#error{color:#953100}@media(max-width:640px){main,header{padding:14px}article{padding:15px}#map{height:330px}}
 </style>
 <header><div class="brand"><svg viewBox="0 0 40 44" aria-hidden="true"><defs><linearGradient id="fold" x1="0" x2="1" y2="1"><stop stop-color="#00bb91"/><stop offset="1" stop-color="#005548"/></linearGradient></defs><path d="M2 43L8 21L20 19L16 35Z" fill="#006459"/><path d="M7 21Q8 17 14 16L29 14L30 7Q42 10 35 20Q32 26 26 26L5 29Z" fill="url(#fold)"/><path d="M9 13L11 5Q12 3 15 3L31 1Q40 1 37 12L35 17Q35 10 30 10Z" fill="url(#fold)"/></svg>Performax<b>Pro</b></div><button id="bell" class="plain" aria-label="Buka pesan" hidden></button><button id="avatar" aria-label="Buka profil" hidden></button></header>
 <main><div id="message" role="alert"></div>
-<article id="welcome" hidden><b>PORTAL KARYAWAN</b><h1>Selamat datang</h1><p>Gunakan akun Google pribadi yang sudah didaftarkan oleh pengelola tim.</p><a class="btn" href="/login">Masuk dengan Google</a></article>
+<article id="outbox" hidden><h2>Catatan offline</h2><p>Pengajuan menunggu tinjauan Owner. Jam kerja resmi tidak berubah otomatis.</p><select id="offlineKind"><option value="start">Masuk</option><option value="stop">Pulang</option><option value="report">Laporan</option></select><textarea id="offlineNote" maxlength="350" placeholder="Catatan tanpa informasi sensitif"></textarea><button id="saveLocal">Simpan di perangkat</button><p id="pendingCount"></p><button id="retryLocal">Kirim ulang</button></article><article id="welcome" hidden><b>PORTAL KARYAWAN</b><h1>Selamat datang</h1><p>Gunakan akun Google pribadi yang sudah didaftarkan oleh pengelola tim.</p><a class="btn" href="/login">Masuk dengan Google</a></article>
 <section id="workspace" hidden>
 <span id="status" role="status"></span><h1 id="heading"></h1><p id="today"></p>
 <div id="home" hidden><div class="hero"><svg class="waves" aria-hidden="true" viewBox="0 0 320 230" preserveAspectRatio="none" fill="none"></svg><div id="heroBody"></div></div><div id="shortcuts"></div><div id="quickJobs"><div class="row"><h2>Tugas hari ini</h2><button id="all" class="plain">Lihat semua</button></div><div id="homeList" class="surface"></div></div></div>
@@ -107,7 +107,7 @@ form>*:not(button){flex:1 1 200px}
 <details open><summary>Tugas dan hasil kerja</summary>
 <div class="hero" id="taskHero"><svg class="waves" aria-hidden="true" viewBox="0 0 320 230" preserveAspectRatio="none" fill="none"></svg><h2 id="progressText"></h2><div id="progress"></div></div>
 <div id="tabs"><button data-filter="today">Hari ini</button><button data-filter="future">Mendatang</button><button data-filter="past">Riwayat</button></div>
-<form id="job" data-admin><select name="uid" required></select><select name="days" aria-label="Frekuensi"><option value="0">Sekali</option><option value="1">Setiap hari</option><option value="7">Setiap minggu</option></select><input name="title" required maxlength="240" placeholder="Judul tugas"><label>Tenggat WIB <input name="due" type="datetime-local" required></label><label><input type="checkbox" name="urgent"> Mendesak</label><label>Penerima tambahan<select id="others" name="others" multiple size="3"></select></label><textarea name="checklist" placeholder="Checklist, satu langkah per baris"></textarea><button>Berikan tugas</button></form>
+<button id="draftJob" data-admin type="button">Susun draf dengan AI</button><form id="job" data-admin><select name="uid" required></select><select name="days" aria-label="Frekuensi"><option value="0">Sekali</option><option value="1">Setiap hari</option><option value="7">Setiap minggu</option></select><input name="title" required maxlength="240" placeholder="Judul tugas"><label>Tenggat WIB <input name="due" type="datetime-local" required></label><label><input type="checkbox" name="urgent"> Mendesak</label><label>Penerima tambahan<select id="others" name="others" multiple size="3"></select></label><textarea name="checklist" placeholder="Checklist, satu langkah per baris"></textarea><button>Berikan tugas</button></form>
 <div id="repeat"></div><div id="jobs"></div></details>
 <details><summary>Jadwal cabang</summary>
 <div data-admin><p>Jika nama cabang terdaftar di bawah, absensi di jadwal tersebut memakai radius. Cabang lain tidak dibatasi GPS.</p>
@@ -137,7 +137,7 @@ form>*:not(button){flex:1 1 200px}
 <dialog id="threadDialog"><button class="alt" onclick="this.parentNode.close()">Tutup</button><h2 id="threadTitle"></h2><p id="threadError" role="alert"></p><div id="discussion"></div><form id="talk"><textarea id="comment" required placeholder="Tulis pesan"></textarea><button>Kirim</button></form><form id="attach"><label>Bukti JPG, PNG, MP4 atau PDF, maksimal 8 MB<input type="file" id="attachment" accept="image/jpeg,image/png,video/mp4,application/pdf" required></label><button>Unggah bukti</button></form></dialog>
 <dialog id="keyDialog"><h2>Salin dan simpan secara privat</h2><code id="keyText"></code><p><button onclick="this.closest('dialog').close()">Tutup</button></p></dialog>
 </div>
-<div id="owner" hidden>
+<div id="owner" hidden><h2>Ringkasan cabang dan aplikasi</h2><div id="overview"></div>
 <article><div class="row"><h2 id="count">Lokasi tim</h2><small id="stamp"></small></div><div id="map"></div><p>Hijau untuk lokasi baru. Abu-abu untuk posisi terakhir. Pilih nama untuk melihat titiknya.</p><div id="list"></div></article>
 <article><details><summary>Perusahaan, cabang dan atasan</summary><form id="unit"><select name="uid" required></select><input name="company" placeholder="Perusahaan" required><input name="branch" placeholder="Cabang" required><select id="lead" name="lead"></select><button>Simpan penempatan</button></form><div id="units"></div></details><h2>Daftarkan karyawan</h2><form id="add"><input required placeholder="Nama lengkap" name="name" maxlength="80"><input required type="email" name="email" placeholder="Email Google"><button>Tambah karyawan</button></form></article>
 </div>
@@ -158,7 +158,7 @@ async function api(path,method='GET',value){
  return r.redirected?null:r.json()
 }
 function stop(){epoch++;if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;$('consent').checked=false;$('position').textContent='Lokasi tidak dibagikan.'}
-function reset(){$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
+function reset(){localStorage.removeItem('pro.account');$('outbox').hidden=true;$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
 function text(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
 function render(rows){staff=rows;
  layer.clearLayers();$('list').replaceChildren()
@@ -183,6 +183,7 @@ async function refresh(){
  const i=++seq, user=await api('me')
  if(i!==seq)return
  if(me?.shift?.id!==user.shift?.id)stop()
+ if(!user.admin&&user.account){localStorage.setItem('pro.account',user.account);if(!me)flushLocal()}else localStorage.removeItem('pro.account')
  me=user
  if(!currentWork)$('heading').textContent='Memuat…'
  if(!currentWork){$('owner').hidden=!me.admin;$('worker').hidden=true}
@@ -376,7 +377,7 @@ async function work(){
  d.append(a,b,' menit ',c,' Aktif ')
  action(d,'Simpan aturan',async()=>{await api('rule','POST',{kind:r.kind,body:a.value,minutes:+b.value,enabled:c.checked});popup('Aturan tersimpan')})
  }
- currentWork=w;display();$('panel').hidden=false
+ overview(w.overview);currentWork=w;display();$('panel').hidden=false
 }
 
 const icons={
@@ -682,5 +683,56 @@ async function totals(month){
  }
 }
 
-boot()
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{})
+const pendingKey='pro.queue'
+const pendingRows=()=>JSON.parse(localStorage.getItem(pendingKey)||'[]')
+function offlineState(){
+ const who=localStorage.getItem('pro.account')
+ $('outbox').hidden=!who||navigator.onLine&&!pendingRows().some(x=>x.account===who)
+ $('pendingCount').textContent=pendingRows().filter(x=>x.account===who).length+' catatan tertunda'
+}
+$('saveLocal').onclick=()=>{
+ const account=localStorage.getItem('pro.account'),kind=$('offlineKind').value,body=$('offlineNote').value.trim()
+ if(!account||kind==='report'&&!body)return popup('Lengkapi laporan')
+ const rows=pendingRows()
+ if(rows.length>=50)return popup('Antrean penuh')
+ if(!confirm('Simpan pada perangkat pribadi ini sampai terkirim ke Owner untuk ditinjau?'))return
+ rows.push({account,kind,body,ref:crypto.randomUUID(),observed:Math.floor(Date.now()/1000)})
+ localStorage.setItem(pendingKey,JSON.stringify(rows));$('offlineNote').value='';offlineState()
+}
+let flushing=false
+async function flushLocal(){
+ if(flushing||!navigator.onLine)return
+ flushing=true
+ try{
+  const u=await api('me')
+  if(u.admin)return
+  for(const item of pendingRows().filter(x=>x.account===u.account)){
+   await api('offline','POST',item)
+   localStorage.setItem(pendingKey,JSON.stringify(pendingRows().filter(x=>x.ref!==item.ref)))
+  }
+ }catch(e){popup(e.message)}finally{flushing=false;offlineState()}
+}
+$('retryLocal').onclick=flushLocal
+window.addEventListener('online',()=>{if(!me)location.reload();else flushLocal()})
+window.addEventListener('offline',offlineState)
+offlineState()
+$('draftJob').onclick=async()=>{
+ const body=prompt('Tulis instruksi, durasi dan prioritas. Jangan sertakan data pribadi.')
+ if(!body)return
+ try{
+  const x=await api('plan-job','POST',{body}),f=$('job').elements
+  f.title.value=x.title;f.checklist.value=x.steps.join('\n');f.urgent.checked=x.urgent
+  f.due.value=new Date(Date.now()+(7+x.hours)*3600000).toISOString().slice(0,16)
+  popup('Periksa penerima dan tenggat sebelum mengirim.')
+ }catch(e){popup(e.message)}
+}
+function overview(data){
+ $('overview').replaceChildren()
+ if(!data)return
+ for(const x of data.branches)entry('overview',x.company+' / '+x.branch+' • '+x.present+'/'+x.staff+' masuk hari ini • '+x.working+' aktif • '+x.overdue+' terlambat • '+x.review+' perlu ditinjau')
+ for(const x of data.monitors)entry('overview',x.app+' • '+x.incidents+' kejadian hari ini • '+(!x.last?'Belum ada sinyal':x.stale?'Sinyal terputus':'Sinyal diterima'))
+}
+
+boot().catch(()=>info('Tidak terhubung. Catatan offline tersedia setelah login pertama.'))
 </script></html>

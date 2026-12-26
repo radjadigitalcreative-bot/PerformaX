@@ -257,3 +257,56 @@ class Work(unittest.TestCase):
             for file in saved:
                 with sqlite3.connect(file) as c:
                     self.assertEqual(c.execute('select count(*) from probe').fetchone()[0],0)
+
+    def test_android_signin(self):
+        from unittest.mock import patch
+        user=next(x for x in self.owner.get('/api/team').json() if x['id']==self.uid)
+        nonce=self.phone.post('/api/android/challenge').json()['nonce']
+        data=dict(nonce=nonce,token='x'*40)
+        with api.db() as c:
+            sub=c.execute('select sub from staff where id=?',(self.uid,)).fetchone()[0]
+        with patch.object(api,'verified',return_value=(user['email'],sub)):
+            result=self.phone.post('/api/android/signin',json=data)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(self.phone.post('/api/android/signin',json=data).status_code,403)
+            self.phone.cookies.set(api.cookie,result.json()['token'])
+            self.assertEqual(self.phone.get('/api/me').status_code,200)
+            self.owner.delete('/api/staff/'+str(self.uid))
+            self.assertEqual(self.phone.get('/api/me').status_code,401)
+            data['nonce']=self.phone.post('/api/android/challenge').json()['nonce']
+            self.assertEqual(self.phone.post('/api/android/signin',json=data).status_code,403)
+
+    def test_offline(self):
+        payload=dict(kind='start',ref='abcd'*6,account=self.a.get('/api/me').json()['account'],observed=self.t)
+        self.assertEqual(self.b.post('/api/offline',json=payload).status_code,403)
+        for _ in range(2):
+            self.assertEqual(self.a.post('/api/offline',json=payload).status_code,200)
+        self.assertEqual(len(self.work(self.a)['cases']),1)
+        self.assertIsNone(self.a.get('/api/me').json()['shift'])
+        self.assertNotIn('overview',self.work(self.a))
+        self.assertTrue(self.work(self.owner)['overview']['branches'])
+        self.assertEqual(self.owner.post('/api/plan-job',json=dict(body='cek toko')).status_code,503)
+        for path in ('/sw.js','/manifest.webmanifest','/pro.svg'):
+            self.assertEqual(self.a.get(path).status_code,200)
+
+    def test_monitor(self):
+        import manager,asyncio
+        from unittest.mock import AsyncMock
+        app='test-heartbeat'
+        token=self.owner.post('/api/source',json=dict(app=app,targets=[self.uid],template='{pesan}')).json()['token']
+        beat=lambda:self.owner.post('/hooks/'+app,headers={'Authorization':'Bearer '+token},json=dict(event='heartbeat',body='ok'))
+        self.assertEqual(beat().status_code,200)
+        self.timer(self.t+950)
+        self.assertEqual(next(m['stale'] for m in self.work(self.owner)['overview']['monitors'] if m['app']==app),1)
+        self.assertEqual(beat().status_code,200)
+        ai=AsyncMock(return_value='Lihat laporan')
+        t=self.t//86400*86400+40000
+        for _ in range(2):
+            asyncio.run(manager.daily(api.db,t,ai,api.notify))
+        self.assertEqual(ai.await_count,1)
+
+    def test_position_jump(self):
+        import tracking
+        old=dict(observed=100,lat=-6,lon=106,accuracy=10)
+        self.assertTrue(tracking.jump(old,tracking.Sample(observed=110,lat=-7,lon=106,accuracy=10)))
+        self.assertFalse(tracking.jump(old,tracking.Sample(observed=110,lat=-6.001,lon=106,accuracy=10)))

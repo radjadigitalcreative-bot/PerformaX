@@ -1,0 +1,107 @@
+"""Pro-only management summaries, heartbeat monitoring and offline submissions."""
+import datetime as dt, json
+from fastapi import Request,HTTPException
+from pydantic import BaseModel,Field
+from typing import Literal
+
+schema="""
+CREATE TABLE IF NOT EXISTS pulses(app TEXT PRIMARY KEY,last INTEGER,stale INTEGER);
+CREATE TABLE IF NOT EXISTS receipts_offline(uid INTEGER,ref TEXT,PRIMARY KEY(uid,ref));
+CREATE TABLE IF NOT EXISTS summaries(day INTEGER PRIMARY KEY,body TEXT);
+"""
+def dashboard(c,t):
+    start=(t+25200)//86400*86400-25200
+    rows=[dict(x) for x in c.execute("""SELECT coalesce(company,'Belum diatur') company,coalesce(branch,'–') branch,
+    count(*) staff,sum(exists(select 1 from shifts where uid=s.id and finish is null)) working,
+    sum(exists(select 1 from shifts where uid=s.id and start>=? and start<?)) present,
+    sum((select count(*) from jobs where uid=s.id and state in ('open','doing') and due<?)) overdue,
+    sum((select count(*) from jobs where uid=s.id and state='review')) review
+    from staff s left join units u on s.id=u.uid where active=1 and admin=0 group by company,branch""",(start,start+86400,t))]
+    return dict(branches=rows,monitors=[dict(r) for r in c.execute("""select sources.app,p.last,p.stale,
+      (select count(*) from incidents where app=sources.app and created>=?) incidents
+      from sources left join pulses p on sources.app=p.app""",(start,))])
+
+def pulse(c,app,t):
+    from operations import send,owner
+    old=c.execute('select stale from pulses where app=?',(app,)).fetchone()
+    if old and old[0]:
+        send(c,owner(c),'rdc',app+' kembali mengirim sinyal.')
+    c.execute('insert or replace into pulses values(?,?,0)',(app,t))
+
+def monitor(c,t):
+    from operations import send,owner
+    for r in c.execute('select app from pulses where stale=0 and last<?',(t-900,)).fetchall():
+        c.execute('update pulses set stale=1 where app=?',(r[0],))
+        send(c,owner(c),'rdc',r[0]+' tidak mengirim sinyal selama 15 menit. Periksa jaringan dan aplikasi.',True)
+
+async def daily(db,t,ai,notify):
+    from operations import send,owner
+    day=(t+25200)//86400
+    if (t+25200)%86400<17*3600:
+        return
+    with db() as c:
+        if c.execute('select 1 from summaries where day=?',(day,)).fetchone():
+            return
+        rows=dashboard(c,t)['branches']
+        if not rows:
+            return
+        body='Ringkasan WIB '+str(dt.date(1970,1,1)+dt.timedelta(days=day))+' • '+', '.join(
+            label+' '+str(sum(r[k] for r in rows)) for k,label in [('staff','karyawan'),('present','sudah masuk'),('working','shift aktif'),('overdue','tugas terlambat'),('review','perlu ditinjau')])
+    try:
+        body+='\nSaran AI • '+await ai('Saran singkat untuk tim tanpa penilaian individu. '+body)
+    except HTTPException:
+        pass
+    with db(True) as c:
+        if c.execute('insert or ignore into summaries values(?,?)',(day,body)).rowcount:
+            send(c,owner(c),'daily',body)
+    notify()
+
+class Instruction(BaseModel):
+    body:str=Field(min_length=3,max_length=500)
+class Offline(BaseModel):
+    account:str=Field(min_length=64,max_length=64)
+    ref:str=Field(pattern='^[a-zA-Z0-9-]{16,64}$')
+    kind:Literal['start','stop','report']
+    observed:int
+    body:str=Field(default='',max_length=350)
+
+def install(app,db,auth,notify,now,ai):
+    from operations import send,owner
+    with db() as c:
+        c.executescript(schema)
+    @app.post('/api/offline')
+    async def offline(request:Request,data:Offline):
+        with db(True) as c:
+            u=auth(c,request)
+            if u['admin']:
+                raise HTTPException(403)
+            uid=u['id']
+            import hashlib
+            if data.account!=hashlib.sha256(("offline:"+str(uid)+u["email"]).encode()).hexdigest():
+                raise HTTPException(403)
+            if c.execute('select 1 from receipts_offline where uid=? and ref=?',(uid,data.ref)).fetchone():
+                return True
+            t=now()
+            if not t-7*86400<=data.observed<=t+60:
+                raise HTTPException(422,'Waktu di luar rentang tujuh hari')
+            stamp=dt.datetime.fromtimestamp(data.observed,dt.timezone(dt.timedelta(hours=7))).strftime('%d/%m/%Y %H:%M')
+            desc={'start':'Koreksi masuk','stop':'Koreksi pulang','report':'Laporan'}[data.kind]
+            body=desc+' offline '+stamp+' WIB (waktu perangkat, belum diverifikasi) '+data.body
+            c.execute('insert into receipts_offline values(?,?)',(uid,data.ref))
+            c.execute("insert into cases(uid,kind,body,amount,created,state) values(?,?,?,0,?,'pending')",
+                (uid,'report' if data.kind=='report' else 'appeal',body,t))
+            send(c,owner(c),'hr','Periksa pengajuan offline dari '+u['name'])
+        notify()
+        return True
+    @app.post('/api/plan-job')
+    async def plan(data:Instruction,request:Request):
+        with db() as c:
+            auth(c,request,True)
+        raw=await ai('Buat hanya JSON {"title":"judul","steps":["langkah"],"hours":24,"urgent":false}. hours = durasi jam sampai tenggat. Instruksi: '+data.body)
+        try:
+            x=json.loads(raw[raw.index('{'):raw.rindex('}')+1])
+            if not isinstance(x,dict) or not isinstance(x['title'],str) or not 0<len(x['title'])<=240 or type(x['hours'])!=int or not 1<=x['hours']<=720 or type(x['urgent'])!=bool or not isinstance(x['steps'],list) or not 1<=len(x['steps'])<=15 or not all(isinstance(s,str) and 0<len(s)<=180 for s in x['steps']):
+                raise ValueError()
+            return {k:x[k] for k in ('title','steps','hours','urgent')}
+        except (ValueError,KeyError,TypeError):
+            raise HTTPException(502,'Periksa draf secara manual')

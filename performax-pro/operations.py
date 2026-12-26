@@ -1,4 +1,5 @@
 """Single-worker operations. All recipients are resolved on the server."""
+import manager
 import math, asyncio, contextlib, logging, os, secrets, time
 from typing import Literal
 import httpx
@@ -125,6 +126,7 @@ def tick(c,t):
     import teamwork, tracking
     teamwork.escalate(c,t)
     tracking.cleanup(c,t)
+    manager.monitor(c,t)
     import presence
     presence.expire(t)
     for j in c.execute("""SELECT r.* FROM recurring r JOIN staff s ON r.uid=s.id
@@ -175,6 +177,7 @@ def install(app,db,auth,notify,now,digest,cookie):
                     tick(c,now())
                     c.execute('DELETE FROM links WHERE expires<=?',(now(),))
                     c.execute('DELETE FROM devices WHERE session NOT IN (SELECT token FROM sessions WHERE expires>?)',(now(),))
+                await manager.daily(db,now(),summarize,notify)
                 if os.getenv('PRO_FCM_PROJECT'):
                     from push import dispatch
                     await asyncio.to_thread(dispatch,db)
@@ -216,6 +219,7 @@ def install(app,db,auth,notify,now,digest,cookie):
                         row['body']+=' • '+str(duration[0])+' menit'
             out['zones']=[r[0] for r in c.execute('SELECT name FROM sites')]
             if u['admin']:
+                out["overview"]=manager.dashboard(c,now())
                 out['sites']=[dict(r) for r in c.execute('SELECT * FROM sites')]
                 out['recurring']=[dict(r) for r in c.execute('SELECT * FROM recurring')]
                 out['rules']=[dict(r) for r in c.execute('SELECT * FROM rules')]
@@ -365,6 +369,8 @@ def install(app,db,auth,notify,now,digest,cookie):
         except (httpx.HTTPError,ValueError,KeyError,TypeError,IndexError):
             raise HTTPException(502)
 
+    manager.install(app,db,auth,notify,now,summarize)
+
     @app.post('/api/source')
     async def source(data:Source,request:Request):
         token=secrets.token_urlsafe(32)
@@ -384,6 +390,7 @@ def install(app,db,auth,notify,now,digest,cookie):
         with db(True) as c:
             auth(c,request,True)
             c.execute('DELETE FROM sources WHERE app=?',(name,))
+            c.execute("delete from pulses where app=?",(name,))
             c.execute('DELETE FROM ai_sources WHERE app=?',(name,))
         return True
 
@@ -394,6 +401,9 @@ def install(app,db,auth,notify,now,digest,cookie):
             header=request.headers.get('authorization','')
             if not r or not header.startswith('Bearer ') or not secrets.compare_digest(r['token'],digest(header[7:])):
                 raise HTTPException(403)
+            if data.event=="heartbeat":
+                manager.pulse(c,name,now())
+                return {"alive":True}
             if c.execute('SELECT 1 FROM incidents WHERE app=? AND event=?',(name,data.event)).fetchone():
                 return {'duplicate':True}
             if c.execute('SELECT count(*) FROM incidents WHERE app=? AND created>?',(name,now()-60)).fetchone()[0]>=20:
