@@ -385,7 +385,12 @@ def require_owner(request):
 
 @app.get('/android-pro.apk')
 def release_apk(request:Request):
-    require_owner(request)
+    try:require_owner(request)
+    except HTTPException as e:
+        if e.status_code==401 and 'text/html' in request.headers.get('accept',''):
+            from fastapi.responses import HTMLResponse
+            return HTMLResponse('<meta name="viewport" content="width=device-width,initial-scale=1"><h2>Performax Pro</h2><p>Masuk sebagai Owner, lalu pilih Profil → Unduh APK Android.</p><a href="/login">Masuk dengan Google</a>')
+        raise
     apk=Path(__file__).with_name('Performax-Pro.apk')
     if not apk.is_file():
         raise HTTPException(404)
@@ -394,14 +399,20 @@ def release_apk(request:Request):
 @app.get('/setup-fcm')
 def setup_fcm(request:Request):
     from fastapi.responses import HTMLResponse
-    require_owner(request)
+    try:require_owner(request)
+    except HTTPException as e:
+        if e.status_code==401 and 'text/html' in request.headers.get('accept',''):
+            return HTMLResponse('<meta name="viewport" content="width=device-width,initial-scale=1"><h2>Performax Pro</h2><p>Masuk sebagai Owner, lalu pilih Profil → Pengaturan FCM.</p><a href="/login">Masuk dengan Google</a>')
+        raise
     if Path(path).with_name('pro-sender.json').exists():
         return HTMLResponse('Pengirim sudah terpasang. Unggahan dikunci.')
     res=HTMLResponse("""<!doctype html><html lang=id><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
     <title>Performax Pro • FCM</title><style>body{font:17px/1.6 system-ui;color:#12394a;max-width:460px;margin:9vh auto;padding:22px}button{display:block;font:inherit;margin:24px 0;border:0;border-radius:12px;background:#006452;color:white;padding:12px 20px}input{max-width:100%}</style>
     <b>PERFORMAX PRO</b><h2>Aktifkan pengirim FCM</h2>
+    <p><a href="https://console.cloud.google.com/iam-admin/serviceaccounts?project=radja-digital-creative" target="_blank" rel="noopener">Akun layanan Google Cloud</a> · <a href="https://console.firebase.google.com/project/radja-digital-creative/settings/general" target="_blank" rel="noopener">Firebase Web</a></p>
     <p>Pilih JSON akun layanan performax-pro-fcm dari proyek Radja Digital Creative. Gunakan hanya izin pengiriman FCM. Server menguji izin tanpa mengirim pesan, lalu mengunci unggahan.</p>
-    <input type=file id=file><button id=go>Validasi dan simpan</button><p id=status role=status></p>
+    <label>JSON akun layanan<input type=file id=file></label>
+    <p><label>API key publik Firebase Web dari Performax Pro Web (firebaseConfig.apiKey)<br><input autocomplete=off id=webkey type=password></label></p><button id=go>Validasi dan simpan</button><p id=status role=status></p>
     <script>
     const btn=document.getElementById('go'),out=document.getElementById('status'),input=document.getElementById('file')
     btn.onclick=async()=>{
@@ -409,7 +420,7 @@ def setup_fcm(request:Request):
       if(!f||f.size>16384){out.textContent='Pilih file JSON akun layanan hingga 16 KB.';return}
       btn.disabled=true;out.textContent='Memeriksa izin…'
       try{
-        const r=await fetch('/setup-fcm',{method:'POST',headers:{'Content-Type':'application/json'},body:f})
+        const r=await fetch('/setup-fcm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender:JSON.parse(await f.text()),browser:document.getElementById('webkey').value.trim()})})
         out.textContent=r.ok?'Validasi FCM berhasil. Pengirim terpasang.':r.status===409?'Sudah terpasang.':r.status===401?'Masuk kembali ke portal.':'Periksa akun performax-pro-fcm dan izin Firebase Cloud Messaging API Admin.'
         if(r.ok){input.value='';btn.remove()}
       }catch{out.textContent='Periksa koneksi lalu coba lagi.'}finally{btn.disabled=false}
@@ -431,7 +442,11 @@ async def enroll_sender(request:Request):
         if len(data)+len(chunk)>16384:raise HTTPException(413)
         data.extend(chunk)
     try:
-        sender=await run_in_threadpool(verify_sender,json.loads(data))
+        import re
+        config=json.loads(data)
+        webkey=config['browser']
+        if not re.fullmatch(r'AIza[0-9A-Za-z_-]{35}',webkey):raise ValueError()
+        sender=await run_in_threadpool(verify_sender,config['sender'])
     except Exception:
         raise HTTPException(422) from None
     require_owner(request)
@@ -441,4 +456,20 @@ async def enroll_sender(request:Request):
         os.fsync(f.fileno())
         try:os.link(f.name,target)
         except FileExistsError:raise HTTPException(409)
+        try:
+            with target.with_name('web-firebase-client').open('x') as client_file:
+                client_file.write(webkey)
+        except OSError:
+            target.unlink()
+            raise HTTPException(503)
     return True
+
+@app.get('/api/browser-notifications')
+def browser_fcm(request:Request):
+    with db() as c:
+        auth(c,request)
+    key=Path(path).with_name('web-firebase-client')
+    if not key.is_file() or not Path(path).with_name('pro-sender.json').is_file():
+        return {'ready':False}
+    return dict(ready=True,apiKey=key.read_text().strip(),appId='1:1085595093828:web:8f91aabdd89bc0cb316511',
+                projectId='radja-digital-creative',messagingSenderId='1085595093828')
