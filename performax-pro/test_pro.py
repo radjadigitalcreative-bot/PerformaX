@@ -29,6 +29,7 @@ class Permissions(unittest.TestCase):
             claims['email_verified']=False
             self.assertRaises(ValueError,api.identity,'code','abc')
     def test_workday(self):
+        self.enterContext(patch.object(api,"verify_punch",return_value=None))
         admin,a,b=browser(),browser(),browser()
         email='staff@gmail.com'
         self.assertEqual(signin(a,email,'s'),'/?denied')

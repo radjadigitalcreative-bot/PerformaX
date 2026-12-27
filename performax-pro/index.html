@@ -8,8 +8,8 @@
 <main><div id="message" role="alert"></div>
 <article id="outbox" hidden><h2>Catatan offline</h2><p>Pengajuan menunggu tinjauan Owner. Jam kerja resmi tidak berubah otomatis.</p><select id="offlineKind"><option value="start">Masuk</option><option value="stop">Pulang</option><option value="report">Laporan</option></select><textarea id="offlineNote" maxlength="350" placeholder="Catatan tanpa informasi sensitif"></textarea><button id="saveLocal">Simpan di perangkat</button><p id="pendingCount"></p><button id="retryLocal">Kirim ulang</button></article><article id="welcome" hidden><b>PORTAL KARYAWAN</b><h1>Selamat datang</h1><p>Gunakan akun Google pribadi yang sudah didaftarkan oleh pengelola tim.</p><a class="btn" href="/login">Masuk dengan Google</a></article>
 <section id="workspace" hidden>
-<span id="status" role="status"></span><h1 id="heading"></h1><p id="today"></p>
-<details id="securityPanel" hidden><summary>Hak akses dan keamanan</summary><div id="security"></div></details><div id="home" hidden><div class="hero"><svg class="waves" aria-hidden="true" viewBox="0 0 320 230" preserveAspectRatio="none" fill="none"></svg><div id="heroBody"></div></div><div id="shortcuts"></div><div id="quickJobs"><div class="row"><h2>Tugas hari ini</h2><button id="all" class="plain">Lihat semua</button></div><div id="homeList" class="surface"></div></div></div>
+<span id="status" role="status"></span><div class="greet"><h1 id="heading"></h1><span id="roleBadge"></span></div><p id="today"></p>
+<details id="securityPanel" hidden><summary>Hak akses dan keamanan</summary><div id="security"></div></details><div id="home" hidden><div class="hero"><svg class="waves" aria-hidden="true" viewBox="0 0 320 230" preserveAspectRatio="none" fill="none"></svg><div id="heroBody"></div></div><div id="shortcuts"></div><div id="quickJobs"><div class="row"><h2>Tugas hari ini</h2><button id="all" class="plain">Lihat semua</button></div><div id="summaryBar"></div><div id="homeList" class="surface"></div></div></div>
 <article id="profileCard" hidden><h2>Akun saya</h2><p id="identity"></p><p id="ownerFiles" hidden><a href="/android-pro.apk">Unduh APK Android</a> · <a href="/setup-fcm">Pengaturan FCM</a><br><button class="alt" id="pushTest">Uji notifikasi Owner</button></p><button id="webPush" class="alt">Aktifkan notifikasi</button> <span role="status" id="pushStatus"></span> <button id="logout" class="alt" hidden>Keluar</button></article>
 <style>
 #panel textarea,#panel select{font:inherit;padding:10px;border-radius:10px;border:1px solid #ccd7df;width:100%;background:white;color:#142540}
@@ -142,10 +142,30 @@ form>*:not(button){flex:1 1 200px}
 <article><details><summary>Perusahaan, cabang dan atasan</summary><form id="unit"><select name="uid" required></select><input name="company" placeholder="Perusahaan" required><input name="branch" placeholder="Cabang" required><select id="lead" name="lead"></select><button>Simpan penempatan</button></form><div id="units"></div></details><h2>Daftarkan karyawan</h2><form id="add"><input required placeholder="Nama lengkap" name="name" maxlength="80"><input required type="email" name="email" placeholder="Email Google"><button>Tambah karyawan</button></form></article>
 </div>
 <article id="worker" hidden><h2 id="shift"></h2><p>Selama berbagi, pengelola melihat posisi terakhir, waktu dan akurasi. Titik diganti saat ada pembaruan dan dihapus saat shift berakhir. Jaga halaman tetap terbuka. Browser dapat menjeda lokasi saat layar terkunci.</p>
-<button id="clock"></button><details><summary>Pemeriksaan wajah sukarela</summary><p id="gesture"></p><video autoplay muted playsinline hidden id="preview" style="width:100%"></video><button id="verify">Rekam untuk Owner</button><button id="withdraw" class="alt">Hapus video tertunda</button></details><label><input type="checkbox" id="consent"> Bagikan lokasi selama shift ini</label><p id="position"></p><label><input type="checkbox" id="rememberRoute"> Saya setuju menyimpan rute shift ini maksimal tujuh hari agar saya dan Owner dapat melihatnya. Hapus centang untuk menghapus rute shift aktif.</label><button id="myRoute" class="alt">Riwayat rute</button></article>
+<button id="clock"></button><details><summary>Pemeriksaan wajah sukarela</summary><p id="gesture"></p><video autoplay muted playsinline hidden id="preview" style="width:100%"></video><button id="verify">Rekam untuk Owner</button><button id="withdraw" class="alt">Hapus video tertunda</button></details><label><input type="checkbox" id="consent"> Bagikan lokasi selama shift ini</label><p id="position"></p><label><input type="checkbox" id="rememberRoute"> Saya setuju menyimpan rute shift ini maksimal tujuh hari agar saya dan Owner dapat melihatnya. Hapus centang untuk menghapus rute shift aktif.</label></article>
 <details open><summary>Riwayat shift terbaru</summary><div id="history"></div></details>
 <nav id="bottom" hidden aria-label="Navigasi utama"><div id="nav"></div></nav></section></main>
-<script src="/leaflet.js"></script>
+<style>
+:root{--cream:#f7faf9;--pine:#006646;--accent:#adf8d5;--mint:#e0f8ed;--ink:#0c1728;--line:#e1eae6;--muted:#526071}
+.greet{display:flex;align-items:center;gap:10px;justify-content:space-between}
+#roleBadge{font-size:12px;padding:5px 11px;border-radius:20px;background:var(--mint);color:var(--pine);font-weight:750}
+.hero{background:linear-gradient(125deg,#006449,#00392e);border-radius:21px}
+.hero .waves{width:55%;height:68%;bottom:17%;opacity:.54}
+.hero button{color:#fff;background:none;border-top:1px solid #ffffff50;border-radius:0;padding:12px 0 0;width:100%;font-size:14px}
+.hero .times b{font-size:19px}#summaryBar{color:var(--muted);font-weight:650;margin:10px 0}
+#summaryBar .track{width:100%;margin-top:9px;background:#e0ebe9}#summaryBar .track span{background:#00a26f}
+#quickJobs,#panel details:not(.tasks),article,details{border:1px solid var(--line);border-radius:19px;background:white;box-shadow:0 3px 12px #13372906}
+#quickJobs{padding:16px}#homeList{box-shadow:none;padding:0;border:none}
+#panel input:not([type=checkbox]),#panel textarea,#panel select{border-radius:12px;border-color:#dae4e0}
+#bottom{background:white;box-shadow:0 -4px 18px #003e2e0a;overflow:visible}
+#nav{align-items:end}#nav button{min-height:66px}
+#nav [aria-current]:not(#finger){background:var(--mint);border-radius:14px}
+#nav #finger{padding:0 0 9px;font-weight:800;color:var(--ink);position:relative}
+#finger svg{background:linear-gradient(140deg,#00a368,#004b32);color:white;fill:none;width:61px;height:61px;border:3px solid white;border-radius:50%;padding:10px;box-shadow:0 0 0 2px #caf5e0,0 6px 12px #03513529;margin-top:-22px;stroke-width:1.5}
+#profileCard button{margin:5px 4px 5px 0}
+#map{border-radius:15px}#owner{display:flex;flex-direction:column}#owner>article:first-of-type{order:-1}
+@media(max-width:759px){.greet h1{font-size:clamp(21px,6vw,28px)}#workspace:has(#roleBadge[data-owner]) #quickJobs{display:none}}
+</style><script src="/leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id), time=t=>new Date(t*1000).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'short',timeStyle:'medium'})+' WIB'
 let me,map,layer,events,watch,seq=0,first=true,last=0,epoch=0
@@ -186,8 +206,8 @@ async function refresh(){
  if(!user.admin&&user.account){localStorage.setItem('pro.account',user.account);if(!me)flushLocal()}else localStorage.removeItem('pro.account')
  me=user
  if(!currentWork)$('heading').textContent='Memuat…'
- if(!currentWork){$('owner').hidden=!me.admin;$('worker').hidden=true}
- if(me.admin){
+ if(!currentWork){$('owner').hidden=!me.owner;$('worker').hidden=true}
+ if(me.owner){
  if(!map){map=L.map('map').setView([-2,118],4);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);layer=L.layerGroup().addTo(map)}
  const rows=await api('team');if(i!==seq)return;render(rows)
  }else{
@@ -198,12 +218,30 @@ async function refresh(){
  $('history').replaceChildren(...h.map(x=>text('div',x.name+' · '+time(x.start)+' → '+(x.finish?time(x.finish):'Sedang bekerja'))))
 }
 $('clock').onclick=async()=>{let action=me.shift?'stop':'start';let point
+ if(!confirm(action==='start'?'Verifikasi untuk absen masuk?':'Verifikasi untuk absen pulang?'))return
+ try{
  if(action==='start'&&needsGPS){
  if(!confirm('Periksa lokasi satu kali untuk absensi di cabang ini?'))return
  const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:18000,maximumAge:0,enableHighAccuracy:true}))
  point={lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy,observed:p.timestamp/1000}
  }
- await api('shift/'+action,'POST',point);await refresh()}
+ if(!window.PublicKeyCredential)throw Error('Gunakan browser dengan dukungan passkey atau APK Android.')
+ const {create,options}=await api('punch/'+action,'POST',{})
+ if(!options)throw Error('Gunakan aplikasi Android pada perangkat terdaftar.')
+ const bytes=x=>Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))
+ const encode=x=>btoa(Array.from(new Uint8Array(x),v=>String.fromCharCode(v)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+ options.challenge=bytes(options.challenge)
+ if(create)options.user.id=bytes(options.user.id)
+ for(const item of options.allowCredentials||[])item.id=bytes(item.id)
+ const result=await navigator.credentials[create?'create':'get']({publicKey:options})
+ const response={}
+ for(const key of ['clientDataJSON','attestationObject','authenticatorData','signature','userHandle'])
+  if(result.response[key])response[key]=encode(result.response[key])
+ const proof={id:result.id,rawId:encode(result.rawId),type:result.type,response}
+ await api('shift/'+action,'POST',{...point,proof});await refresh()
+ popup(action==='start'?'Absen masuk berhasil':'Absen pulang berhasil')
+ }catch(e){popup(e.name==='NotAllowedError'?'Verifikasi dibatalkan. Absensi belum berubah.':e.message||'Verifikasi gagal.')}
+}
 const pushMode=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone?'pwa':'web'
 let lastShown=0
 navigator.serviceWorker?.addEventListener('message',e=>{
@@ -459,7 +497,20 @@ const seconds=()=>Date.now()/1000
 function link(target,label,symbol){
  const b=text('button','');b.type='button';b.append(icon(symbol||target),label);b.dataset.to=target;b.onclick=()=>go(target);return b
 }
-for(const id of mainNav)$('nav').append(link(id,titles[id]))
+function navigation(){
+ if($('nav').dataset.mode===String(me.owner))return
+ $('nav').dataset.mode=String(me.owner)
+ $('nav').replaceChildren()
+ for(const id of me.owner?['home','jobs','team','performance','profile']:['home','jobs','attendance','mail','profile']){
+  const b=link(id,id==='attendance'?'Absen':id==='team'?'Peta':titles[id],id==='team'?'pin':id)
+  if(id==='attendance'){
+   b.id='finger'
+   b.onclick=()=>{go('attendance');$('clock').click()}
+  }
+  $('nav').append(b)
+ }
+ if(!me.owner)$('profileCard').append(link('performance','Kinerja','performance'),link('pay','Slip gaji','pay'))
+}
 for(const id of ['bell','avatar'])$(id).onclick=()=>go(id==='bell'?'mail':'profile')
 $('bell').append(icon('bell'))
 $('all').append(icon('next'))
@@ -474,10 +525,13 @@ function display(scroll=false){
  if(!currentWork||!me||$('workspace').hidden)return
  const hash=location.hash.slice(1)
  page=Object.hasOwnProperty.call(titles,hash)?hash:'home'
- if(!me.admin&&['team','rules'].includes(page))page='home'
+ if(!me.owner&&['team','rules'].includes(page))page='home'
  if(me.admin&&page==='attendance')page='team'
  $('workspace').dataset.page=page
+ navigation()
  const isHome=page==='home'
+ $('roleBadge').toggleAttribute('data-owner',!!me.owner)
+ $('roleBadge').textContent=me.owner?'Owner':'Karyawan'
  const hour=Number(hm(seconds()).slice(0,2))
  const greet=hour<4?'malam':hour<11?'pagi':hour<15?'siang':hour<18?'sore':'malam'
  $('heading').textContent=isHome?'Selamat '+greet+', '+me.name.split(' ')[0]:page==='jobs'?(me.admin?'Tugas tim':'Tugas saya'):titles[page]
@@ -487,9 +541,9 @@ function display(scroll=false){
  $('ownerFiles').hidden=!me.admin
  $('identity').textContent=me.name+' • '+me.email
  $('profileCard').hidden=page!=='profile'
- $('securityPanel').hidden=!isHome&&!['team','profile'].includes(page)
+ $('securityPanel').hidden=!['team','profile'].includes(page)
  $('home').hidden=!isHome
- $('owner').hidden=!me.admin||!['home','team'].includes(page)
+ $('owner').hidden=!me.owner||!['home','team'].includes(page)
  $('worker').hidden=me.admin||page!=='attendance'
  $('history').closest('details').hidden=!['attendance','team'].includes(page)
  const visible={jobs:['jobs'],mail:['mail','sources'],performance:['totals'],pay:['totals'],plans:['plans'],hr:['hr'],profile:[],rules:['rules']}[page]||[]
@@ -499,7 +553,7 @@ function display(scroll=false){
   if(!el.hidden&&(scroll||!el.dataset.shown)){el.open=id!=='sources';el.dataset.shown='1'}
  }
  for(const b of $('nav').children){
-  const selected=page==='pay'?'performance':mainNav.includes(page)?page:'home'
+  const selected=page==='pay'?'performance':page
   if(b.dataset.to===selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
  }
  if(!$('owner').hidden&&map)requestAnimationFrame(()=>map.invalidateSize())
@@ -538,20 +592,25 @@ function clockCard(){
   const progress=Math.min(100,Math.max(0,Math.round(100*(t-plan.begin)/(plan.end-plan.begin))))
   let line=text('div',progress+'%');line.className='meter';meter(line,progress);body.append(line)
  }else if(!me.admin&&!shift){
-  const b=text('button','Buka absensi');b.onclick=()=>go('attendance');body.append(b)
+  const b=text('button','Sentuh sidik jari untuk absen masuk');b.onclick=()=>$('finger').click();body.append(b)
  }
 }
 setInterval(clockCard,15000)
 function dashboard(){
  clockCard()
  if(!$('shortcuts').childElementCount){
-  for(const id of (me.admin?['team','plans','hr','rules']:['attendance','plans','hr','pay'])){
-   let b=link(id,id==='hr'&&!me.admin?'Cuti':titles[id],id==='team'?'pin':id)
+  for(const id of (me.admin?['team','plans','hr','rules']:['plans','hr','pay','performance'])){
+   let b=link(id,id==='hr'&&!me.admin?'Izin':id==='pay'?'Slip gaji':titles[id],id==='team'?'pin':id)
    if(id==='hr'&&!me.admin)b.onclick=()=>{$('kind').value='leave';$('kind').onchange();go('hr')}
    $('shortcuts').append(b)
   }
  }
  const jobs=currentWork.jobs.filter(j=>j.state!=='done'&&stamp(j.due)<=stamp(seconds())).sort(priority)
+ const done=currentWork.jobs.filter(j=>j.state==='done'&&stamp(j.due)===stamp(seconds())).length
+ const total=done+jobs.length
+ const summary=$('summaryBar')
+ summary.replaceChildren(text('span',total?done+' dari '+total+' selesai':'Belum ada tugas hari ini'))
+ if(total)meter(summary,Math.round(done*100/total))
  $('homeList').replaceChildren()
  if(!jobs.length)$('homeList').append(blank('Semua tugas hari ini sudah beres.'))
  for(const j of jobs.slice(0,3)){
@@ -600,14 +659,8 @@ function filterJobs(){
 }
 for(const b of $('tabs').children)b.onclick=()=>{filter=b.dataset.filter;filterJobs()}
 for(const wave of document.querySelectorAll('.waves')){
- for(let i=0;i<21;i++){
-  const curve=document.createElementNS(wave.namespaceURI,'path')
-  curve.setAttribute('d','M '+(80+i*8)+' 245 C '+(70+i*8)+' 155 '+(224+i*5)+' 204 '+(191+i*6)+' 110 S '+(257+i*4)+' 49 '+(246+i*6)+' -26')
-  curve.setAttribute('stroke',i%5===2?'#c2fa67':'#4c9b71')
-  curve.setAttribute('stroke-width',i%5===2?1:.65);wave.append(curve)
- }
+ wave.innerHTML='<g stroke="#77dfb5" stroke-width="1.5"><path d="M0 206H320M0 215H320M20 200V153H51V200M29 153V138H42V153M55 200V105L79 90V200M87 200V165H121V200M106 165V129H127V185M127 200V181H139L148 89H141L136 78H169L164 89H157L166 181H180V200M152 78V42M150 43Q142 37 155 20Q164 41 150 43M183 200V107L197 92L211 107V200M219 200V69H244V200M224 69V55H238V69M250 200V115H285V200M292 200V137H319"/><path d="M65 116V180M72 115V180M191 114V184M202 114V184M226 76V190M235 76V190M258 123V183M269 123V183M278 123V183"/></g>'
 }
-
 let directory,threadPath,threadJob=0,routeMap,routeLayer
 const drawer=$('threadDialog')
 function download(node,label,path){
@@ -670,8 +723,9 @@ $('rememberRoute').onchange=async e=>{
  try{await api('trail/'+me.shift.id+'/consent/'+e.target.checked,'POST');await refresh()}
  catch(err){e.target.checked=!e.target.checked;popup(err.message)}
 }
-$('myRoute').onclick=()=>showRoute(directory.self,me.name)
+
 async function showRoute(uid,name){
+ if(!me?.owner)return
  const rows=await api('trail/'+uid)
  $('routeTitle').textContent=name+' • '+rows.length+' titik'
  $('routeDialog').showModal()

@@ -179,7 +179,7 @@ def me(request:Request):
     with db() as c:
         u=auth(c,request)
         s=c.execute('SELECT id,start,EXISTS(SELECT 1 FROM opted WHERE sid=shifts.id) AS trail FROM shifts WHERE uid=? AND finish IS NULL',(u['id'],)).fetchone()
-        return dict(account=digest('offline:'+str(u['id'])+u['email']),name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
+        return dict(owner=bool(u['admin'] and u['email']==os.environ['PRO_OWNER'].strip().lower()),account=digest('offline:'+str(u['id'])+u['email']),name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
 
 @app.post('/api/logout')
 async def logout(request:Request):
@@ -225,12 +225,28 @@ class Fix(BaseModel):
     accuracy:float=Field(gt=0,le=100000)
     observed:float=Field(gt=0,allow_inf_nan=False)
 
+import attendance_auth
+
+
+@app.post('/api/punch/{action}')
+def punch(action:str,request:Request):
+    with db(True) as c:
+        return attendance_auth.begin(c,auth(c,request),digest(request.cookies[cookie]),action,origin,now())
+
+def verify_punch(c,u,request,action,proof):
+    attendance_auth.verify(c,u,digest(request.cookies[cookie]),action,origin,now(),proof)
+
 @app.post('/api/shift/{action}')
-async def shift(action:str,request:Request,fix:Fix|None=None):
+async def shift(action:str,request:Request,payload:dict|None=None):
+    payload=payload or {}
+    proof=payload.pop('proof',None)
+    try:fix=Fix(**payload) if payload else None
+    except ValueError:raise HTTPException(422)
     with db(True) as c:
         u=auth(c,request)
         if u['admin']:
             raise HTTPException(403)
+        verify_punch(c,u,request,action,proof)
         if action=='start':
             if fix and fix.mock:
                 raise HTTPException(422,'Lokasi simulasi tidak diterima')
@@ -280,6 +296,7 @@ async def position(sid:int, request:Request, fix:Fix|None=None):
 
 @app.get('/api/team')
 def team(request:Request):
+    require_owner(request)
     with db() as c:
         auth(c,request,True)
         return [dict(r) for r in c.execute("""SELECT staff.id,name,email,start,lat,lon,accuracy,observed,
@@ -377,6 +394,7 @@ def android_login(data:Credential):
         raise HTTPException(403)
     return result
 access.install(app,db,auth,notify,finish)
+with db() as c:c.executescript(attendance_auth.SCHEMA)
 
 # Owner-only distribution and one-time server enrollment. No client can read the key.
 def require_owner(request):

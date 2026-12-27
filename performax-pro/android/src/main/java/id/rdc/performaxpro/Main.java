@@ -94,8 +94,8 @@ public class Main extends Activity {
     lm.removeUpdates(this);
     if(visible!=Main.this)return;
     if(p.isFromMockProvider()){say("Lokasi simulasi ditolak.");return;}
-    try{post("shift/start",new JSONObject().put("lat",p.getLatitude()).put("lon",p.getLongitude())
-     .put("accuracy",p.getAccuracy()).put("observed",p.getTime()/1000.0));}catch(Exception e){say("Lokasi tidak valid.");}
+    try{punch.run("start",new JSONObject().put("lat",p.getLatitude()).put("lon",p.getLongitude())
+     .put("accuracy",p.getAccuracy()).put("observed",p.getTime()/1000.0),user.getString("account"));}catch(Exception e){say("Lokasi tidak valid.");}
    }
    public void onStatusChanged(String a,int b,Bundle c){}
    public void onProviderEnabled(String p){}
@@ -128,17 +128,57 @@ public class Main extends Activity {
  LinearLayout nativePage;
  void renderWork(JSONObject u,JSONObject w){
   if(visible!=this)return;
-  nativePage.removeAllViews();LinearLayout old=page;page=nativePage;
+  clearMap();nativePage.removeAllViews();LinearLayout old=page;page=nativePage;
   boolean admin=u.optInt("admin")==1;
-  if(!admin){
-   if(u.isNull("shift")){
-    button("Absen masuk dengan GPS",this::startWork);
-    button("Masuk tanpa lokasi jika diizinkan",()->post("shift/start",JSONObject.NULL));
-   }else button("Akhiri shift",()->{stopService(new Intent(this,Tracker.class));post("shift/stop",new JSONObject());});
-   button("Laporan harian",()->note("case"));
+  user=u;work=w;
+  boolean owner=u.optBoolean("owner");
+  String[] tabs=owner?new String[]{"Beranda","Tim","Peta","Kinerja","Profil"}:new String[]{"Beranda","Tugas","Absen","Pesan","Profil"};
+  nav.removeAllViews();
+  for(int i=0;i<tabs.length;i++){
+   int k=i;
+   tile(nav,tabs[i],!owner&&k==2,()->{if(!owner&&k==2)attend();else select(tabs[k]);});
   }
+  boolean home=tab.equals("Beranda");
+  card.setVisibility(home?View.VISIBLE:View.GONE);
+  options.setVisibility(tab.equals("Profil")?View.VISIBLE:View.GONE);
+  String first=u.optString("name").trim().split(" ")[0];
+  int hour=Integer.parseInt(fmt("HH",System.currentTimeMillis()/1000));
+  greeting.setText(home?"Selamat "+(hour<4?"malam":hour<11?"pagi":hour<15?"siang":hour<18?"sore":"malam")+", "+first:tab);
+  date.setText(fmt("EEEE, d MMMM yyyy",System.currentTimeMillis()/1000)+"   •   "+(owner?"Owner":"Karyawan"));
+  info.setVisibility(View.GONE);
+  if(home&&!admin){
+   boolean off=u.isNull("shift");
+   card.state.setText(off?"●  Belum absen":"●  Sedang bekerja");
+   card.detail.setText(planLabel()+"\n"+(off?"Sentuh sidik jari untuk absen masuk":"Masuk "+fmt("HH:mm",u.optJSONObject("shift").optLong("start"))+"   •   Sentuh sidik jari untuk pulang"));
+   LinearLayout quick=new LinearLayout(this);page.addView(quick);
+   for(String t:new String[]{"Jadwal","Izin","Riwayat","Lainnya"})tile(quick,t,false,()->select(t));
+  }
+  if(owner&&home){
+   int total=0,here=0,active=0;
+   JSONArray branches=w.optJSONObject("overview").optJSONArray("branches");
+   for(int i=0;i<branches.length();i++){JSONObject b=branches.optJSONObject(i);total+=b.optInt("staff");here+=b.optInt("present");active+=b.optInt("working");}
+   card.state.setText("Kehadiran tim");card.clock.setVisibility(View.GONE);
+   card.detail.setTextSize(18);card.detail.setText(here+" hadir    "+active+" aktif    "+Math.max(0,total-here)+" belum");
+  }
+  if(owner&&(home||tab.equals("Peta"))){
+   label("Peta tim",21);buildMap();label("Perlu perhatian",20);
+  }
+  if(tab.equals("Profil")){label(u.optString("name"),21);label(u.optString("email"),15);}
+  if(tab.equals("Jadwal")){
+   JSONArray plans=w.optJSONArray("plans");
+   if(plans.length()==0)label("Belum ada jadwal.",16);
+   for(int i=0;i<plans.length();i++){JSONObject p=plans.optJSONObject(i);label(p.optString("branch")+"  •  "+fmt("dd MMM  HH:mm",p.optLong("begin"))+" – "+fmt("HH:mm",p.optLong("end")),16);}
+  }
+  if(tab.equals("Izin")){button("Ajukan izin atau cuti",()->open("hr"));button("Laporan harian",()->note("case"));}
+  if(tab.equals("Riwayat"))history();
+  if(tab.equals("Lainnya")||tab.equals("Kinerja")){
+   button("Kinerja dan laporan",()->open("performance"));
+   if(!admin){button("Slip gaji",()->open("pay"));button("Catatan offline",this::offlineNote);}
+   button("Tugas lengkap",()->open("jobs"));button("Pengaturan",()->select("Profil"));
+  }
+  if(owner&&tab.equals("Tim"))button("Kelola tim dan cabang",()->open("team"));
   JSONObject security=w.optJSONObject("security");
-  if(admin&&security!=null){
+  if(owner&&security!=null&&(home||tab.equals("Tim"))){
    JSONArray pending=security.optJSONArray("requests"),team=security.optJSONArray("team");
    for(int i=0;i<pending.length();i++){
     JSONObject r=pending.optJSONObject(i);
@@ -153,23 +193,44 @@ public class Main extends Activity {
       .setNeutralButton("Batal",null).show());
    }
   }
-  label("Tugas",20);
+  if(home||tab.equals("Tugas")){
+  label(home?"Tugas hari ini":"Semua tugas",20);
   JSONArray jobs=w.optJSONArray("jobs");
+  int done=0,totalJobs=0;
+  long today=(System.currentTimeMillis()/1000+25200)/86400;
   for(int i=0;i<jobs.length();i++){
+   JSONObject item=jobs.optJSONObject(i);
+   if(home&&(item.optLong("due")+25200)/86400!=today)continue;
+   totalJobs++;if("done".equals(item.optString("state")))done++;
+  }
+  if(totalJobs>0){
+   label(done+" dari "+totalJobs+" selesai",15);
+   ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(PINE));bar.setProgress(done*100/totalJobs);page.addView(bar);
+  }else label("Belum ada tugas.",16);
+  for(int i=0;i<jobs.length();i++){
+   if(home&&(jobs.optJSONObject(i).optLong("due")+25200)/86400!=today)continue;
    JSONObject j=jobs.optJSONObject(i);int id=j.optInt("id");String state=j.optString("state");
    if(state.equals("done"))continue;
-   label((j.optInt("urgent")==1?"Mendesak • ":"")+j.optString("title")+" • "+new java.util.Date(j.optLong("due")*1000),16);
+   boolean hot=j.optInt("urgent")==1;
+   TextView job=label((hot?"Mendesak  •  ":"")+j.optString("title")+"\n"+fmt("dd MMM  HH:mm",j.optLong("due"))+" WIB",16);
+   job.setBackground(shape(this,hot?0xffffefed:0xffeff7f4,15));job.setTextColor(hot?0xffab3328:INK);job.setPadding(d(14),d(14),d(14),d(14));
+   ((LinearLayout.LayoutParams)job.getLayoutParams()).topMargin=d(10);
    if(!admin&&state.equals("open"))button("Mulai",()->post("job/"+id+"/start",new JSONObject()));
    if(!admin&&state.equals("doing")){
     button("Checklist",()->checklist(id));
     button("Ajukan hasil",()->note("job/"+id+"/submit"));
    }
   }
+  button("Buka semua tugas",()->open("jobs"));
+  }
+  if(tab.equals("Pesan")||owner&&home){
   label("Pesan terbaru",20);
   JSONArray mail=w.optJSONArray("inbox");
   for(int i=0;i<Math.min(20,mail.length());i++){
    JSONObject m=mail.optJSONObject(i);label(m.optString("body"),15);
    if(m.optInt("seen")==0)button("Tandai dibaca",()->post("read/"+m.optInt("id"),new JSONObject()));
+  }
+  if(mail.length()==0)label("Belum ada pesan.",15);
   }
   page=old;
  }
@@ -186,16 +247,21 @@ public class Main extends Activity {
  void button(String label,Runnable job){
   Button b=new Button(this);b.setText(label);style(b,label.startsWith("Hentikan")||label.startsWith("Putuskan"));b.setOnClickListener(v->job.run());page.addView(b);
  }
- void say(String s){runOnUiThread(()->info.setText(s));}
+ void say(String s){runOnUiThread(()->{info.setVisibility(View.VISIBLE);info.setText(s);});}
  protected void onCreate(Bundle b){
-  super.onCreate(b);ScrollView root=new ScrollView(this);page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);
-  root.setBackgroundColor(CREAM);root.setFillViewport(true);
+  super.onCreate(b);root=new ScrollView(this);page=new LinearLayout(this);page.setOrientation(1);
+  LinearLayout shell=new LinearLayout(this);shell.setOrientation(1);shell.setBackgroundColor(Color.WHITE);
+  shell.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;});
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-  getWindow().setStatusBarColor(CREAM);getWindow().setNavigationBarColor(CREAM);
-  root.setOnApplyWindowInsetsListener((view,insets)->{
-   page.setPadding(d(18)+insets.getSystemWindowInsetLeft(),d(12)+insets.getSystemWindowInsetTop(),d(18)+insets.getSystemWindowInsetRight(),d(25)+insets.getSystemWindowInsetBottom());return insets;});
-  root.addView(page);setContentView(root);
-  TextView brand=label("Performax Pro",25);brand.setCompoundDrawablesWithIntrinsicBounds(R.drawable.performax,0,0,0);brand.setCompoundDrawablePadding(d(8));
+  getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);
+  page.setPadding(d(17),d(6),d(17),d(24));root.addView(page);shell.addView(root,new LinearLayout.LayoutParams(-1,0,1));
+  nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);nav.setElevation(d(8));nav.setBackgroundColor(Color.WHITE);
+  shell.addView(nav);setContentView(shell);
+  TextView brand=label("Performax Pro",23);brand.setCompoundDrawablesWithIntrinsicBounds(R.drawable.performax,0,0,0);brand.setCompoundDrawablePadding(d(7));
+  brand.setCompoundDrawablesWithIntrinsicBounds(R.drawable.performax,0,R.drawable.ic_bell,0);
+  brand.setOnClickListener(v->{if(user!=null)select("Pesan");});
+  greeting=label("",24);greeting.setPadding(0,d(5),0,0);
+  date=label("",14);date.setTextColor(0xff516457);date.setPadding(0,d(3),0,d(15));
   card=new Emerald.Card(this);page.addView(card);
   info=label("Ruang kerja Android",15);info.setTextColor(PINE);
   if(!Pro.base.startsWith("https://")){say("Build belum dikonfigurasi untuk server HTTPS.");return;}
@@ -206,9 +272,11 @@ public class Main extends Activity {
   }
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);
+  nativePage=new LinearLayout(this);nativePage.setOrientation(1);page.addView(nativePage);
+  options=new LinearLayout(this);options.setOrientation(1);options.setVisibility(View.GONE);page.addView(options);
+  LinearLayout mainPage=page;page=options;
   button("Catatan offline",this::offlineNote);
   button("Muat ulang",this::recreate);
-  nativePage=new LinearLayout(this);nativePage.setOrientation(LinearLayout.VERTICAL);page.addView(nativePage);
   label("Portal lengkap",19);
   LinearLayout quick=new LinearLayout(this);page.addView(quick);
   String[] names={"Tugas","Pesan","Kinerja","Profil"},links={"jobs","mail","performance","profile"};
@@ -233,6 +301,7 @@ public class Main extends Activity {
    try{Pro.call("/api/unlink",new JSONObject());Pro.clear();runOnUiThread(this::recreate);}
    catch(Exception err){say("Periksa jaringan atau sesi.");}
   }));
+  page=mainPage;
  }
  protected void onResume(){
   super.onResume();visible=this;
@@ -240,18 +309,18 @@ public class Main extends Activity {
    try{
     JSONObject profile=new JSONObject(Pro.call("/api/me",null));
     runOnUiThread(()->{
-     card.state.setText("Halo, "+profile.optString("name"));
+     card.state.setText("Memuat…");
      card.detail.setText(profile.optInt("admin")==1?"WIB  •  Owner":profile.isNull("shift")?"WIB  •  Belum absen":"WIB  •  Sedang bekerja");
     });
     if(profile.optInt("admin")==0)flushNotes(profile.getString("account"));
     JSONObject work=new JSONObject(Pro.call("/api/work",null));runOnUiThread(()->renderWork(profile,work));JSONArray m=work.getJSONArray("inbox");
-    say(Pro.firebase?"Perangkat terhubung":"Push belum dikonfigurasi");
+    if(!Pro.firebase)say("Push belum dikonfigurasi");
     for(int i=0;i<m.length();i++){JSONObject x=m.getJSONObject(i);
      if(x.getInt("urgent")==1&&x.getInt("seen")==0){urgent(x);break;}}
    }catch(SecurityException e){runOnUiThread(this::recreate);}catch(Exception e){say("Koneksi terputus");}
   });
  }
- protected void onPause(){visible=null;super.onPause();}
+ protected void onPause(){punch.close();visible=null;super.onPause();}
  void urgent(JSONObject x){
   runOnUiThread(()->{
    if(visible!=this||dialog!=null&&dialog.isShowing())return;
@@ -263,4 +332,99 @@ public class Main extends Activity {
    ScrollView scroll=new ScrollView(this);scroll.addView(l);dialog.setContentView(scroll);dialog.show();
   });
  }
+ final Punch punch=new Punch(this);
+ String tab="Beranda";
+ JSONObject user,work;
+ TextView greeting,date;
+ LinearLayout nav,options;
+ ScrollView root;
+ android.webkit.WebView map;
+ String fmt(String format,long t){
+  java.text.SimpleDateFormat f=new java.text.SimpleDateFormat(format,new java.util.Locale("id","ID"));
+  f.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Jakarta"));return f.format(new java.util.Date(t*1000));
+ }
+ JSONObject plan(){
+  long now=System.currentTimeMillis()/1000;JSONArray plans=work.optJSONArray("plans");
+  for(int i=0;i<plans.length();i++){JSONObject p=plans.optJSONObject(i);if(p.optLong("begin")<=now&&p.optLong("end")>now)return p;}
+  return null;
+ }
+ String planLabel(){
+  JSONObject p=plan();return p==null?"Waktu Indonesia Barat":"Jadwal  "+fmt("HH:mm",p.optLong("begin"))+" – "+fmt("HH:mm",p.optLong("end"));
+ }
+ void attend(){
+  if(user==null||user.optInt("admin")!=0)return;
+  String account=user.optString("account");
+  if(!user.isNull("shift")){punch.run("stop",new JSONObject(),account);return;}
+  JSONObject p=plan();JSONArray zones=work.optJSONArray("zones");
+  for(int i=0;p!=null&&i<zones.length();i++)if(p.optString("branch").equals(zones.optString(i))){
+   new AlertDialog.Builder(this).setTitle("Absen masuk").setMessage("Periksa lokasi satu kali untuk radius cabang?")
+    .setPositiveButton("Periksa",(d,k)->startWork()).setNegativeButton("Batal",null).show();return;
+  }
+  punch.run("start",new JSONObject(),account);
+ }
+ void select(String t){tab=t;renderWork(user,work);root.post(()->root.scrollTo(0,0));}
+ void tile(LinearLayout row,String title,boolean finger,Runnable job){
+  TextView v=new TextView(this);v.setText(title);v.setTextSize(11);v.setGravity(Gravity.CENTER);v.setTypeface(Typeface.DEFAULT_BOLD);
+  v.setTextColor(tab.equals(title)?PINE:INK);v.setCompoundDrawablePadding(d(4));
+  int res=switch(title){
+   case "Beranda" -> R.drawable.ic_home;
+   case "Pesan" -> R.drawable.ic_mail;
+   case "Absen" -> R.drawable.ic_attendance;
+   case "Tugas" -> R.drawable.ic_jobs;
+   case "Kinerja" -> R.drawable.ic_performance;
+   case "Profil","Tim" -> R.drawable.ic_profile;
+   case "Peta" -> R.drawable.ic_pin;
+   case "Jadwal" -> R.drawable.ic_plans;
+   case "Riwayat" -> R.drawable.ic_clock;
+   case "Izin" -> R.drawable.ic_pay;
+   default -> R.drawable.ic_rules;
+  };
+  android.graphics.drawable.Drawable pic=getDrawable(res).mutate();int size=d(finger?34:23);
+  pic.setBounds(0,0,size,size);
+  if(finger){
+   pic.setTint(Color.WHITE);
+   android.graphics.drawable.LayerDrawable circle=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{shape(this,PINE,32),pic});
+   circle.setLayerInset(1,d(10),d(10),d(10),d(10));circle.setBounds(0,0,d(54),d(54));pic=circle;
+  }
+  v.setCompoundDrawables(null,pic,null,null);
+  v.setPadding(0,d(9),0,d(9));if(row!=nav||tab.equals(title))v.setBackground(shape(this,MINT,14));
+  v.setOnClickListener(e->job.run());
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(d(3),d(row==nav?1:14),d(3),d(4));row.addView(v,lp);
+ }
+ void history(){
+  Pro.io.execute(()->{try{
+   JSONArray rows=new JSONArray(Pro.call("/api/history",null));
+   StringBuilder out=new StringBuilder();
+   for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);out.append(fmt("dd MMM  HH:mm",r.optLong("start"))+" – "+(r.isNull("finish")?"Aktif":fmt("HH:mm",r.optLong("finish")))+"\n");}
+   runOnUiThread(()->{if(visible==this&&tab.equals("Riwayat")){TextView v=new TextView(this);v.setText(out.length()>0?out.toString():"Belum ada riwayat.");v.setTextSize(16);v.setTextColor(INK);v.setLineSpacing(d(10),1);nativePage.addView(v);}});
+  }catch(Exception e){say("Riwayat belum tersedia.");}});
+ }
+ void clearMap(){
+  if(map!=null){nativePage.removeView(map);map.destroy();map=null;}
+ }
+ void buildMap(){
+  if(!user.optBoolean("owner"))return;
+  android.webkit.WebView view=new android.webkit.WebView(this);map=view;
+  view.getSettings().setAllowFileAccess(false);view.getSettings().setAllowContentAccess(false);
+  view.getSettings().setJavaScriptEnabled(true);
+  view.setWebViewClient(new android.webkit.WebViewClient(){
+   public boolean shouldOverrideUrlLoading(android.webkit.WebView v,android.webkit.WebResourceRequest req){return true;}
+   public void onPageFinished(android.webkit.WebView v,String url){if(map==v)updateMap(view);}
+  });
+  page.addView(view,new LinearLayout.LayoutParams(-1,d(tab.equals("Peta")?440:250)));
+  view.loadDataWithBaseURL(Pro.base+"/","<meta name='viewport' content='width=device-width,initial-scale=1'><link rel='stylesheet' href='/leaflet.css'><div style='position:absolute;inset:0' id='m'></div><script src='/leaflet.js'></script><script>const m=L.map('m').setView([-2,118],4),group=L.layerGroup().addTo(m);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(m);let first=true;function render(a){group.clearLayers();for(let [x,y,n,live] of a){let p=document.createElement('b');p.textContent=n;L.circleMarker([x,y],{radius:10,color:'white',fillOpacity:1,fillColor:live?'#00784a':'#677'}).bindTooltip(p).addTo(group)}if(first&&a.length){m.fitBounds(a.map(t=>t.slice(0,2)),{maxZoom:16,padding:[24,24]});first=false}}</script>","text/html","UTF-8",null);
+  if(tab.equals("Peta"))button("Detail dan riwayat tim",()->open("team"));
+ }
+ void updateMap(android.webkit.WebView v){
+  if(map!=v||visible!=this)return;
+  Pro.io.execute(()->{try{
+   JSONArray rows=new JSONArray(Pro.call("/api/team",null)),points=new JSONArray();
+   for(int i=0;i<rows.length();i++){
+    JSONObject x=rows.optJSONObject(i);
+    if(!x.isNull("lat"))points.put(new JSONArray().put(x.getDouble("lat")).put(x.getDouble("lon")).put(x.optString("name")).put("live".equals(x.optString("status"))));
+   }
+   runOnUiThread(()->{if(map==v&&visible==this){v.evaluateJavascript("render("+points+")",null);v.postDelayed(()->updateMap(v),15000);}});
+  }catch(Exception e){runOnUiThread(()->{if(map==v){clearMap();say("Peta tidak tersedia. Muat ulang.");}});}});
+ }
+ protected void onDestroy(){clearMap();super.onDestroy();}
 }

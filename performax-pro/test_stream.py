@@ -5,6 +5,8 @@ from test_pro import api
 
 class Stream(unittest.IsolatedAsyncioTestCase):
     async def test_live(self):
+        from unittest.mock import patch
+        self.enterContext(patch.object(api,"verify_punch",return_value=None))
         with api.db(True) as c:
             uid=c.execute("INSERT INTO staff(name,email) VALUES('Demo','demo@example.invalid')").lastrowid
             owner=c.execute('SELECT id FROM staff WHERE admin=1').fetchone()[0]

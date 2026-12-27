@@ -1,3 +1,4 @@
+import os
 """Opt-in shift trails. Older fixes never update the live map."""
 import math
 from fastapi import HTTPException,Request
@@ -85,7 +86,7 @@ def install(app,db,auth,notify,now):
     def trail(request:Request,uid:int):
         with db() as c:
             u=auth(c,request)
-            if not u['admin'] and uid!=u['id']:
+            if not u['sub'] or not u['admin'] or u['email']!=os.environ['PRO_OWNER'].strip().lower():
                 raise HTTPException(403)
             return [dict(r) for r in c.execute('''SELECT sid,observed,lat,lon,accuracy FROM trail
                 JOIN (SELECT id,uid FROM shifts) s ON s.id=sid WHERE s.uid=? AND observed>=?

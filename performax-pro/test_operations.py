@@ -4,6 +4,7 @@ from operations import tick
 
 class Work(unittest.TestCase):
     def setUp(self):
+        self.enterContext(unittest.mock.patch.object(api,"verify_punch",return_value=None))
         self.owner=browser()
         self.a=browser()
         self.b=browser()
@@ -193,6 +194,7 @@ class Work(unittest.TestCase):
         self.assertFalse(self.owner.get(route).json())
         self.assertEqual(self.a.post(p+'/sync',json=[fix,fix]).status_code,200)
         self.assertEqual(len(self.owner.get(route).json()),1)
+        self.assertEqual(self.a.get(route).status_code,403)
         self.assertEqual(self.b.get(route).status_code,403)
         self.a.post(p+'/consent/0')
         self.assertFalse(self.owner.get(route).json())
