@@ -32,12 +32,14 @@ with sync_playwright() as pw:
     expect(worker.locator('#heading')).to_contain_text('Demo')
     expect(worker.locator('#map')).to_be_hidden()
     expect(worker.locator('#myRoute')).to_have_count(0)
-    for key in ['jobs','mail','home','plans','hr','pay','performance']:
+    for key in ['jobs','mail','home','plans','hr','attendance','pay','performance']:
+        if key in ['pay','performance']:worker.locator('#avatar').click()
         worker.locator('[data-to="'+key+'"]:visible').first.click()
         expect(worker.locator('#workspace')).to_have_attribute('data-page',key)
         assert worker.evaluate('document.documentElement.scrollWidth<=innerWidth'), key
-        if key in ['plans','hr','pay','performance']:
-            worker.locator('[data-to="home"]').click()
+        if key in ['plans','hr','attendance','pay','performance']:
+            if key in ['pay','performance']:worker.locator('#avatar').click()
+        worker.locator('[data-to="home"]').click()
     worker.on('dialog',lambda d:d.accept())
     virtual=worker.context.new_cdp_session(worker)
     virtual.send('WebAuthn.enable')

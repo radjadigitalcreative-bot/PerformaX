@@ -158,10 +158,21 @@ public class Main extends Activity {
    JSONArray branches=w.optJSONObject("overview").optJSONArray("branches");
    for(int i=0;i<branches.length();i++){JSONObject b=branches.optJSONObject(i);total+=b.optInt("staff");here+=b.optInt("present");active+=b.optInt("working");}
    card.state.setText("Kehadiran tim");card.clock.setVisibility(View.GONE);
-   card.detail.setTextSize(18);card.detail.setText(here+" hadir    "+active+" aktif    "+Math.max(0,total-here)+" belum");
+   JSONObject stats=w.optJSONObject("overview").optJSONObject("attendance");
+   int leave=stats==null?0:stats.optInt("leave");
+   card.detail.setTextSize(18);card.detail.setText(here+" hadir    "+leave+" izin    "+Math.max(0,total-here-leave)+" belum");
   }
   if(owner&&(home||tab.equals("Peta"))){
    label("Peta tim",21);buildMap();label("Perlu perhatian",20);
+   JSONObject counts=w.optJSONObject("overview").optJSONObject("attendance");
+   int pendingJobs=0;
+   JSONArray list=w.optJSONArray("jobs");
+   for(int i=0;i<list.length();i++){
+    JSONObject x=list.optJSONObject(i);
+    if(x.optInt("urgent")==1&&("open".equals(x.optString("state"))||"doing".equals(x.optString("state"))))pendingJobs++;
+   }
+   if(counts!=null)label(counts.optInt("missing")+" karyawan belum absen",15);
+   label(pendingJobs+" tugas mendesak",15).setTextColor(pendingJobs>0?0xffbe352e:PINE);
   }
   if(tab.equals("Profil")){label(u.optString("name"),21);label(u.optString("email"),15);}
   if(tab.equals("Jadwal")){
@@ -176,7 +187,7 @@ public class Main extends Activity {
    if(!admin){button("Slip gaji",()->open("pay"));button("Catatan offline",this::offlineNote);}
    button("Tugas lengkap",()->open("jobs"));button("Pengaturan",()->select("Profil"));
   }
-  if(owner&&tab.equals("Tim"))button("Kelola tim dan cabang",()->open("team"));
+  if(owner&&tab.equals("Tim")){button("Kelola tim dan cabang",()->open("team"));button("Tugas tim",()->select("Tugas"));}
   JSONObject security=w.optJSONObject("security");
   if(owner&&security!=null&&(home||tab.equals("Tim"))){
    JSONArray pending=security.optJSONArray("requests"),team=security.optJSONArray("team");
@@ -193,7 +204,7 @@ public class Main extends Activity {
       .setNeutralButton("Batal",null).show());
    }
   }
-  if(home||tab.equals("Tugas")){
+  if(home&&!owner||tab.equals("Tugas")){
   label(home?"Tugas hari ini":"Semua tugas",20);
   JSONArray jobs=w.optJSONArray("jobs");
   int done=0,totalJobs=0;
@@ -362,6 +373,7 @@ public class Main extends Activity {
   }
   punch.run("start",new JSONObject(),account);
  }
+ public void onBackPressed(){if(user!=null&&!tab.equals("Beranda"))select("Beranda");else super.onBackPressed();}
  void select(String t){tab=t;renderWork(user,work);root.post(()->root.scrollTo(0,0));}
  void tile(LinearLayout row,String title,boolean finger,Runnable job){
   TextView v=new TextView(this);v.setText(title);v.setTextSize(11);v.setGravity(Gravity.CENTER);v.setTypeface(Typeface.DEFAULT_BOLD);

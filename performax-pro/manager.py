@@ -17,7 +17,14 @@ def dashboard(c,t):
     sum((select count(*) from jobs where uid=s.id and state in ('open','doing') and due<?)) overdue,
     sum((select count(*) from jobs where uid=s.id and state='review')) review
     from staff s left join units u on s.id=u.uid where active=1 and admin=0 group by company,branch""",(start,start+86400,t))]
-    return dict(branches=rows,monitors=[dict(r) for r in c.execute("""select sources.app,p.last,p.stale,
+    leave=c.execute("""SELECT count(distinct p.uid) FROM plans p JOIN leave_plan l ON l.pid=p.id
+      JOIN cases a ON a.id=l.cid JOIN staff s ON s.id=p.uid WHERE s.active=1 AND s.admin=0
+      AND p.begin>=? AND p.begin<? AND a.state='approved'
+      AND NOT EXISTS(SELECT 1 FROM shifts WHERE uid=p.uid AND start>=? AND start<?)""",
+      (start,start+86400,start,start+86400)).fetchone()[0]
+    present=sum(r['present'] for r in rows)
+    counts=dict(present=present,leave=leave,missing=max(0,sum(r['staff'] for r in rows)-present-leave))
+    return dict(attendance=counts,branches=rows,monitors=[dict(r) for r in c.execute("""select sources.app,p.last,p.stale,
       (select count(*) from incidents where app=sources.app and created>=?) incidents
       from sources left join pulses p on sources.app=p.app""",(start,))])
 
