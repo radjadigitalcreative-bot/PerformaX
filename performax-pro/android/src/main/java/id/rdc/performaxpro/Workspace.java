@@ -45,7 +45,7 @@ public final class Workspace extends Activity {
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Color.WHITE);
   root.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-  Button back=new Button(this);style(back,true);back.setText("‹    "+routes.get(route)+"    ·    Kembali");back.setOnClickListener(v->finish());root.addView(back);
+  Button back=new Button(this);style(back,true);back.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);back.setText("‹   Kembali     /     "+routes.get(route));back.setOnClickListener(v->finish());root.addView(back);
   ProgressBar busy=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);root.addView(busy);
   view=new WebView(this);root.addView(view,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
   WebSettings settings=view.getSettings();settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
@@ -75,7 +75,7 @@ public final class Workspace extends Activity {
     if(!own(u))return true;
     if("/login".equals(u.getPath())){message("Sesi habis. Masuk kembali melalui aplikasi.");finish();return true;}
     if("/".equals(u.getPath()))return false;
-    if("/setup-fcm".equals(u.getPath())||"/android-pro.apk".equals(u.getPath())){
+    if("/setup-maps".equals(u.getPath())||"/setup-fcm".equals(u.getPath())||"/android-pro.apk".equals(u.getPath())){
      try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){message("Browser tidak tersedia.");}
     }else save(u);
     return true;
@@ -84,7 +84,7 @@ public final class Workspace extends Activity {
     if(!own(Uri.parse(url)))return;
     String jump=getIntent().getStringExtra("focus");
     if(jump==null||!jump.matches("[A-Za-z]{1,24}"))jump="";
-    String js="(()=>{const css=document.createElement('style');css.textContent='header,#bottom,#webPush,#logout,#consent,#clock,#outbox{display:none!important}main{padding-bottom:28px!important}';document.head.append(css);"+
+    String js="(()=>{const css=document.createElement('style');css.textContent='header,#bottom,#webPush,#logout,#consent,#clock,#outbox,#deskNav,#menuToggle,.greet,#today,#status{display:none!important}main{padding:12px 14px 28px!important;margin:auto!important}';document.head.append(css);"+
       "const consent=document.querySelector('#consent');if(consent)consent.closest('label').hidden=true;"+
       "let n=0;const timer=setInterval(()=>{let w=document.querySelector('#workspace');if(++n>100||!w){clearInterval(timer);return}if(!w.dataset.page)return;clearInterval(timer);"+
       "const key='"+jump+"';const kind=document.getElementById('kind');if(kind&&['overtime','loan','appeal','resign'].includes(key)){kind.value=key;kind.dispatchEvent(new Event('change'));kind.scrollIntoView();return}const el=document.getElementById(key);if(el){let parent=el;while(parent){if(parent.tagName==='DETAILS')parent.open=true;parent=parent.parentElement}el.scrollIntoView({block:'start'})}"+
