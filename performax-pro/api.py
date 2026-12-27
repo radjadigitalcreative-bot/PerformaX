@@ -375,3 +375,70 @@ def android_login(data:Credential):
         raise HTTPException(403)
     return result
 access.install(app,db,auth,notify,finish)
+
+# Owner-only distribution and one-time server enrollment. No client can read the key.
+def require_owner(request):
+    with db() as c:
+        user=auth(c,request,True)
+        if not user['sub'] or user['email']!=os.environ['PRO_OWNER'].strip().lower():
+            raise HTTPException(403)
+
+@app.get('/android-pro.apk')
+def release_apk(request:Request):
+    require_owner(request)
+    apk=Path(__file__).with_name('Performax-Pro.apk')
+    if not apk.is_file():
+        raise HTTPException(404)
+    return FileResponse(apk,media_type='application/vnd.android.package-archive',filename=apk.name)
+
+@app.get('/setup-fcm')
+def setup_fcm(request:Request):
+    from fastapi.responses import HTMLResponse
+    require_owner(request)
+    if Path(path).with_name('pro-sender.json').exists():
+        return HTMLResponse('Pengirim sudah terpasang. Unggahan dikunci.')
+    res=HTMLResponse("""<!doctype html><html lang=id><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+    <title>Performax Pro • FCM</title><style>body{font:17px/1.6 system-ui;color:#12394a;max-width:460px;margin:9vh auto;padding:22px}button{display:block;font:inherit;margin:24px 0;border:0;border-radius:12px;background:#006452;color:white;padding:12px 20px}input{max-width:100%}</style>
+    <b>PERFORMAX PRO</b><h2>Aktifkan pengirim FCM</h2>
+    <p>Pilih JSON akun layanan performax-pro-fcm dari proyek Radja Digital Creative. Gunakan hanya izin pengiriman FCM. Server menguji izin tanpa mengirim pesan, lalu mengunci unggahan.</p>
+    <input type=file id=file><button id=go>Validasi dan simpan</button><p id=status role=status></p>
+    <script>
+    const btn=document.getElementById('go'),out=document.getElementById('status'),input=document.getElementById('file')
+    btn.onclick=async()=>{
+      let f=input.files[0]
+      if(!f||f.size>16384){out.textContent='Pilih file JSON akun layanan hingga 16 KB.';return}
+      btn.disabled=true;out.textContent='Memeriksa izin…'
+      try{
+        const r=await fetch('/setup-fcm',{method:'POST',headers:{'Content-Type':'application/json'},body:f})
+        out.textContent=r.ok?'Validasi FCM berhasil. Pengirim terpasang.':r.status===409?'Sudah terpasang.':r.status===401?'Masuk kembali ke portal.':'Periksa akun performax-pro-fcm dan izin Firebase Cloud Messaging API Admin.'
+        if(r.ok){input.value='';btn.remove()}
+      }catch{out.textContent='Periksa koneksi lalu coba lagi.'}finally{btn.disabled=false}
+    }</script></html>""")
+    res.headers['Content-Security-Policy']="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    return res
+
+@app.post('/setup-fcm')
+async def enroll_sender(request:Request):
+    import json,tempfile
+    from starlette.concurrency import run_in_threadpool
+    from push import verify_sender
+    require_owner(request)
+    target=Path(path).with_name('pro-sender.json')
+    if target.exists():raise HTTPException(409)
+    if request.headers.get('content-type')!='application/json':raise HTTPException(415)
+    data=bytearray()
+    async for chunk in request.stream():
+        if len(data)+len(chunk)>16384:raise HTTPException(413)
+        data.extend(chunk)
+    try:
+        sender=await run_in_threadpool(verify_sender,json.loads(data))
+    except Exception:
+        raise HTTPException(422) from None
+    require_owner(request)
+    with tempfile.NamedTemporaryFile(mode='w',dir=target.parent) as f:
+        json.dump(sender,f)
+        f.flush()
+        os.fsync(f.fileno())
+        try:os.link(f.name,target)
+        except FileExistsError:raise HTTPException(409)
+    return True

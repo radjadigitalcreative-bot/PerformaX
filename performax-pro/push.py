@@ -26,3 +26,20 @@ def dispatch(db):
                     c.execute('INSERT OR REPLACE INTO sent VALUES(?,?)',(r['session'],r['last']))
                 elif response.status_code==404:
                     c.execute('DELETE FROM devices WHERE session=?',(r['session'],))
+
+def verify_sender(info):
+    from google.oauth2 import service_account
+    from google.auth.transport.requests import Request
+    project='radja-digital-creative'
+    if (info.get('type')!='service_account' or info.get('project_id')!=project or
+        info.get('client_email')!='performax-pro-fcm@'+project+'.iam.gserviceaccount.com' or
+        info.get('token_uri')!='https://oauth2.googleapis.com/token'):
+        raise ValueError()
+    clean={k:info[k] for k in ('type','project_id','client_email','private_key','private_key_id','token_uri')}
+    credential=service_account.Credentials.from_service_account_info(clean,scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+    credential.refresh(Request())
+    response=httpx.post('https://fcm.googleapis.com/v1/projects/'+project+'/messages:send',
+        headers={'Authorization':'Bearer '+credential.token},timeout=8,
+        json={'validate_only':True,'message':{'topic':'performax-pro-validation','data':{'type':'inbox'}}})
+    if response.status_code!=200:raise ValueError()
+    return clean

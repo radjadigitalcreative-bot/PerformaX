@@ -178,7 +178,7 @@ def install(app,db,auth,notify,now,digest,cookie):
                     c.execute('DELETE FROM links WHERE expires<=?',(now(),))
                     c.execute('DELETE FROM devices WHERE session NOT IN (SELECT token FROM sessions WHERE expires>?)',(now(),))
                 await manager.daily(db,now(),summarize,notify)
-                if os.getenv('PRO_FCM_PROJECT'):
+                if os.getenv('PRO_FCM_PROJECT') and os.path.isfile(os.getenv('GOOGLE_APPLICATION_CREDENTIALS','')):
                     from push import dispatch
                     await asyncio.to_thread(dispatch,db)
             except Exception:
