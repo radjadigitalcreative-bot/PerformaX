@@ -138,7 +138,7 @@ form>*:not(button){flex:1 1 200px}
 <dialog id="keyDialog"><h2>Salin dan simpan secara privat</h2><code id="keyText"></code><p><button onclick="this.closest('dialog').close()">Tutup</button></p></dialog>
 </div>
 <div id="owner" hidden><h2>Ringkasan cabang dan aplikasi</h2><div id="overview"></div>
-<article><div class="row"><h2 id="count">Lokasi tim</h2><small id="stamp"></small></div><div id="map"></div><p>Hijau untuk lokasi baru. Abu-abu untuk posisi terakhir. Pilih nama untuk melihat titiknya.</p><div id="list"></div><div id="attention"></div></article>
+<article><div class="row"><h2 id="count">Lokasi tim</h2><small id="stamp"></small></div><div class="row"><button id="switchMap" class="alt">Google Maps</button><button id="satellite" hidden>Satelit</button></div><small id="mapMode" role="status"></small><div id="googleTeam" style="height:clamp(290px,47vh,510px);border-radius:16px" hidden></div><div id="map"></div><p>Hijau untuk lokasi baru. Abu-abu untuk posisi terakhir. Pilih nama untuk melihat titiknya.</p><div id="list"></div><div id="attention"></div></article>
 <article><details><summary>Perusahaan, cabang dan atasan</summary><form id="unit"><select name="uid" required></select><input name="company" placeholder="Perusahaan" required><input name="branch" placeholder="Cabang" required><select id="lead" name="lead"></select><button>Simpan penempatan</button></form><div id="units"></div></details><h2>Daftarkan karyawan</h2><form id="add"><input required placeholder="Nama lengkap" name="name" maxlength="80"><input required type="email" name="email" placeholder="Email Google"><button>Tambah karyawan</button></form></article>
 </div>
 <article id="worker" hidden><h2 id="shift"></h2><p>Selama berbagi, pengelola melihat posisi terakhir, waktu dan akurasi. Titik diganti saat ada pembaruan dan dihapus saat shift berakhir. Jaga halaman tetap terbuka. Browser dapat menjeda lokasi saat layar terkunci.</p>
@@ -165,7 +165,7 @@ form>*:not(button){flex:1 1 200px}
 #profileCard button{margin:5px 4px 5px 0}
 #heroBody>h2{margin-bottom:22px;color:white}#heroBody>h2+.times{margin:0;padding:7px 0}.times div{flex:1}#heroBody>h2+.times div{padding-right:4px}#heroBody>h2+.times small{font-size:13px}#heroBody>h2+.times b{font-size:28px}#attention{margin-top:16px}#map{border-radius:15px}#owner{display:flex;flex-direction:column}#owner>article:first-of-type{order:-1}
 @media(max-width:759px){.greet h1{font-size:clamp(21px,6vw,28px)}#workspace:has(#roleBadge[data-owner]) #quickJobs{display:none}}
-</style><script src="/leaflet.js"></script>
+.teamLabel{text-shadow:0 0 3px white,0 1px 3px white;background:#ffffffe6;border-radius:6px;padding:2px 5px}</style><script src="/leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id), time=t=>new Date(t*1000).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'short',timeStyle:'medium'})+' WIB'
 let me,map,layer,events,watch,seq=0,first=true,last=0,epoch=0
@@ -178,9 +178,88 @@ async function api(path,method='GET',value){
  return r.redirected?null:r.json()
 }
 function stop(){epoch++;if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;$('consent').checked=false;$('position').textContent='Lokasi tidak dibagikan.'}
-function reset(){$('security').replaceChildren();delete $('security').dataset.last;localStorage.removeItem('pro.account');$('outbox').hidden=true;$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
+function reset(){forgetTeam();staff=[];me=null;routeLayer?.clearLayers();$('security').replaceChildren();delete $('security').dataset.last;localStorage.removeItem('pro.account');$('outbox').hidden=true;$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
 function text(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
+const livePins=new Map()
+let googleTeam,loadingTeam=false,googleEpoch=0,gFirst=true,googleMode=false
+function fallbackTeam(reason){
+ googleMode=false
+ $('googleTeam').hidden=true
+ $('map').hidden=false
+ $('mapMode').textContent=reason
+ $('switchMap').textContent='Google Maps'
+ $('satellite').hidden=true
+ map?.invalidateSize()
+}
+function forgetTeam(){
+ googleEpoch++;loadingTeam=false
+ for(const pin of livePins.values())pin.setMap(null)
+ livePins.clear();googleTeam=null;gFirst=true
+ $('googleTeam').replaceChildren();fallbackTeam('')
+}
+function updateTeam(rows){
+ if(!googleTeam||!me?.owner)return
+ const ids=new Set(),bounds=new google.maps.LatLngBounds()
+ for(const x of rows){
+  if(!Number.isFinite(x.lat)||!Number.isFinite(x.lon))continue
+  ids.add(x.id)
+  const position={lat:x.lat,lng:x.lon},live=x.status==='live'
+  bounds.extend(position)
+  let pin=livePins.get(x.id)
+  if(!pin){
+   pin=new google.maps.Marker({map:googleTeam,position})
+   livePins.set(x.id,pin)
+   pin.addListener('click',()=>{$('mapMode').textContent=pin.getTitle()})
+  }
+  pin.setOptions({position,title:x.name+' · '+(live?'Terkini':'Terakhir')+' · '+time(x.observed),
+   label:{text:x.name,color:'#172d29',fontWeight:'700',className:'teamLabel'},
+   icon:{path:google.maps.SymbolPath.CIRCLE,scale:9,strokeColor:'white',strokeWeight:2,fillColor:live?'#008162':'#64748b',fillOpacity:1,labelOrigin:new google.maps.Point(0,-2.5)}})
+ }
+ for(const [id,pin] of livePins)if(!ids.has(id)){pin.setMap(null);livePins.delete(id)}
+ if(gFirst&&ids.size&&googleMode){
+  gFirst=false
+  if(ids.size===1){googleTeam.setCenter(bounds.getCenter());googleTeam.setZoom(16)}
+  else googleTeam.fitBounds(bounds,48)
+ }
+}
+async function showGoogle(){
+ if(!me?.owner||loadingTeam)return
+ const epoch=googleEpoch
+ loadingTeam=true
+ try{
+  if(!googleTeam){
+   const ticket=await api('map-ticket','POST')
+   if(epoch!==googleEpoch||!me?.owner)return
+   if(!ticket.key)return fallbackTeam(ticket.state==='limit'?'Batas peta tercapai · Peta standar aktif':'Peta standar aktif · Google Maps belum dikonfigurasi')
+   if(!window.google?.maps?.Map)await new Promise((resolve,reject)=>{
+    const script=document.createElement('script')
+    const timer=setTimeout(reject,12000)
+    window.teamMapReady=()=>{clearTimeout(timer);resolve()}
+    window.gm_authFailure=()=>{forgetTeam();fallbackTeam('Google Maps tidak tersedia');reject()}
+    script.onerror=reject
+    script.src='https://maps.googleapis.com/maps/api/js?loading=async&callback=teamMapReady&key='+encodeURIComponent(ticket.key)
+    document.head.append(script)
+   })
+   if(epoch!==googleEpoch||!me?.owner)return
+  }
+  $('googleTeam').hidden=false;$('map').hidden=true
+  if(!googleTeam)googleTeam=new google.maps.Map($('googleTeam'),{center:{lat:-2,lng:118},zoom:4,mapTypeControl:false,streetViewControl:false,clickableIcons:false,gestureHandling:'cooperative'})
+  googleMode=true
+  $('switchMap').textContent='Peta standar';$('satellite').hidden=false
+  $('mapMode').textContent='Pilih penanda untuk waktu lokasi'
+  updateTeam(staff)
+ }catch(e){if(epoch===googleEpoch)fallbackTeam('Google Maps tidak tersedia · Peta standar aktif')}
+ finally{if(epoch===googleEpoch)loadingTeam=false}
+}
+$('switchMap').onclick=()=>googleMode?fallbackTeam('Peta standar aktif'):showGoogle()
+$('satellite').onclick=()=>{
+ if(!googleTeam||!me?.owner)return
+ const satellite=googleTeam.getMapTypeId()!=='hybrid'
+ googleTeam.setMapTypeId(satellite?'hybrid':'roadmap')
+ $('satellite').textContent=satellite?'Jalan':'Satelit'
+}
 function render(rows){staff=rows;
+ if(googleTeam)updateTeam(rows)
  layer.clearLayers();$('list').replaceChildren()
  const points=[]
  $('count').textContent=rows.filter(x=>x.status==='live').length+' lokasi baru · '+rows.length+' karyawan'
@@ -188,11 +267,11 @@ function render(rows){staff=rows;
  for(const x of rows){
  const row=text('div',''),label=text('span',x.name),remove=text('button','Cabut akses')
  row.className='row';remove.className='remove'
- label.append(text('small',x.email),text('small',({live:'Terkini',off:'Di luar shift',waiting:'Belum berbagi',unavailable:'Tidak tersedia',stale:'Data lama'})[x.status]+(x.observed?' · '+time(x.observed)+' · ±'+Math.round(x.accuracy)+' m':'')))
+ label.append(text('small',x.email),text('small',({live:'Terkini',off:'Di luar shift',waiting:'Belum berbagi',unavailable:'GPS tidak tersedia',stale:'Data lama'})[x.status]+(x.observed?' · '+time(x.observed)+' · ±'+Math.round(x.accuracy)+' m':'')))
  if(x.lat!=null){
  const point=[x.lat,x.lon];points.push(point)
  const marker=L.circleMarker(point,{radius:9,color:'white',weight:2,fillColor:x.status==='live'?'#007868':'#657386',fillOpacity:1}).addTo(layer).bindTooltip(text('strong',x.name+' · '+time(x.observed)))
- label.onclick=()=>{map.setView(point,16);marker.openTooltip()}
+ label.onclick=()=>{if(googleMode){googleTeam.setCenter({lat:x.lat,lng:x.lon});googleTeam.setZoom(16);return}map.setView(point,16);marker.openTooltip()}
  }
  remove.onclick=async()=>{if(confirm('Cabut semua sesi dan blokir login '+x.email+'?'))await api('staff/'+x.id,'DELETE')}
  row.append(label);action(row,'Rute',()=>showRoute(x.id,x.name));row.append(remove);$('list').append(row)
@@ -208,7 +287,7 @@ async function refresh(){
  if(!currentWork)$('heading').textContent='Memuat…'
  if(!currentWork){$('owner').hidden=!me.owner;$('worker').hidden=true}
  if(me.owner){
- if(!map){map=L.map('map').setView([-2,118],4);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);layer=L.layerGroup().addTo(map)}
+ if(!map){if(['','#home','#team'].includes(location.hash))showGoogle();map=L.map('map').setView([-2,118],4);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);layer=L.layerGroup().addTo(map)}
  const rows=await api('team');if(i!==seq)return;render(rows)
  }else{
  $('shift').textContent=me.shift?'Masuk sejak '+time(me.shift.start):'Belum masuk kerja'
@@ -733,6 +812,7 @@ $('rememberRoute').onchange=async e=>{
 async function showRoute(uid,name){
  if(!me?.owner)return
  const rows=await api('trail/'+uid)
+ if(!me?.owner)return
  $('routeTitle').textContent=name+' • '+rows.length+' titik'
  $('routeDialog').showModal()
  if(!routeMap){

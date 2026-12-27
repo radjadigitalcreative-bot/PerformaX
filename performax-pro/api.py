@@ -649,3 +649,27 @@ def browser_shown(request:Request,data:dict):
             AND shown=0 AND created>?""",(now(),digest(request.cookies[cookie]),
             digest(str(data.get('proof',''))),now()-180)).rowcount:raise HTTPException(409)
     return True
+
+# One ticket per new dynamic map. Position updates, zoom and map type reuse it.
+def map_ticket(c, stamp):
+    day=time.strftime('%Y-%m-%d', time.gmtime(stamp))
+    c.execute('CREATE TABLE IF NOT EXISTS pro_map_usage(day TEXT PRIMARY KEY, loads INTEGER NOT NULL)')
+    daily,rolling=c.execute('''SELECT coalesce(sum(CASE WHEN day=? THEN loads ELSE 0 END),0),
+        coalesce(sum(loads),0) FROM pro_map_usage WHERE day>=?''',
+        (day,time.strftime('%Y-%m-%d',time.gmtime(stamp-31*86400)))).fetchone()
+    if daily>=100 or rolling>=2500:
+        return False
+    c.execute('INSERT INTO pro_map_usage VALUES(?,1) ON CONFLICT(day) DO UPDATE SET loads=loads+1',(day,))
+    return True
+
+@app.post('/api/map-ticket')
+def load_owner_map(request: Request):
+    import re
+    require_owner(request)
+    key=os.getenv('PRO_MAPS_WEB','')
+    if not re.fullmatch(r'AIza[0-9A-Za-z_-]{35}',key) or os.getenv('PRO_MAPS_RESTRICTED')!='1':
+        return {'state':'disabled'}
+    with db(True) as c:
+        if not map_ticket(c,now()):
+            return {'state':'limit'}
+    return {'state':'ok','key':key}

@@ -6,8 +6,12 @@ android {
   applicationId 'id.rdc.performaxpro'
   minSdk 28
   targetSdk 35
-  versionCode 5
-  versionName '0.5.0'
+  versionCode 6
+  def maps=System.getenv('PRO_MAPS_ANDROID') ?: ''
+  if(maps && !(maps ==~ /AIza[A-Za-z0-9_-]{35}/)) throw new GradleException('Invalid Android Maps config')
+  manifestPlaceholders=[nativeMaps: maps ?: 'disabled']
+  buildConfigField 'boolean','HAS_NATIVE_MAP',maps.isEmpty() ? 'false' : 'true'
+  versionName '0.6.0'
   ['PRO_ORIGIN','PROJECT_ID','APP_ID','API_KEY','SENDER_ID'].each { key ->
    def value=System.getenv(key) ?: (key=='PRO_ORIGIN' ? 'https://performaxpro.radjadigitalcreative.com' : '')
    if (value.contains('"') || value.contains('\\')) throw new GradleException('Invalid '+key)
@@ -18,4 +22,5 @@ android {
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'com.google.android.gms:play-services-auth:21.3.0'
+ implementation 'com.google.android.gms:play-services-maps:19.2.0'
  implementation 'com.google.firebase:firebase-messaging:24.1.1' }

@@ -473,11 +473,24 @@ public class Main extends Activity {
    runOnUiThread(()->{if(visible==this&&tab.equals("Riwayat")){TextView v=new TextView(this);v.setText(out.length()>0?out.toString():"Belum ada riwayat.");v.setTextSize(16);v.setTextColor(INK);v.setLineSpacing(d(10),1);nativePage.addView(v);}});
   }catch(Exception e){say("Riwayat belum tersedia.");}});
  }
+ OwnerMap nativeMap;
+ boolean backupMap;
+ void useBackup(){backupMap=true;select(tab);}
  void clearMap(){
+  if(nativeMap!=null){nativeMap.close();nativePage.removeView(nativeMap);nativeMap=null;}
   if(map!=null){nativePage.removeView(map);map.stopLoading();map.destroy();map=null;}
  }
  void buildMap(){
   if(!user.optBoolean("owner"))return;
+  if(BuildConfig.HAS_NATIVE_MAP&&!backupMap&&com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)==0){
+   nativeMap=new OwnerMap(this);
+   page.addView(nativeMap,new LinearLayout.LayoutParams(-1,d(tab.equals("Peta")?505:390)));
+   nativeMap.start();
+   button("Gunakan peta standar",this::useBackup);
+   menu("Status GPS dan riwayat rute","team","map");
+   return;
+  }
+  if(tab.equals("Peta"))menu("Google Maps dan status GPS","team","switchMap");
   android.webkit.WebView view=new android.webkit.WebView(this);map=view;
   view.getSettings().setAllowFileAccess(false);view.getSettings().setAllowContentAccess(false);
   view.getSettings().setJavaScriptEnabled(true);
