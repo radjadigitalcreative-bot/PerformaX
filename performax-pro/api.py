@@ -666,10 +666,75 @@ def map_ticket(c, stamp):
 def load_owner_map(request: Request):
     import re
     require_owner(request)
-    key=os.getenv('PRO_MAPS_WEB','')
-    if not re.fullmatch(r'AIza[0-9A-Za-z_-]{35}',key) or os.getenv('PRO_MAPS_RESTRICTED')!='1':
+    key=maps_config().get('web','')
+    if not re.fullmatch(r'AIza[0-9A-Za-z_-]{35}',key):
         return {'state':'disabled'}
     with db(True) as c:
         if not map_ticket(c,now()):
             return {'state':'limit'}
     return {'state':'ok','key':key}
+
+def maps_config():
+    import json
+    try:
+        doc=json.loads(Path(path).with_name('owner-maps.json').read_text())
+        if isinstance(doc,dict) and doc.get('restricted') is True:
+            return doc
+    except (OSError,ValueError):
+        pass
+    return {}
+
+@app.get('/setup-maps')
+def setup_maps(request:Request):
+    from fastapi.responses import HTMLResponse
+    try:require_owner(request)
+    except HTTPException as e:
+        if e.status_code==401 and 'text/html' in request.headers.get('accept',''):
+            return HTMLResponse('<meta name="viewport" content="width=device-width,initial-scale=1"><h2>Performax Pro</h2>Masuk sebagai Owner, buka Profil → Google Maps. <a href="/login">Masuk dengan Google</a>')
+        raise
+    cfg=maps_config()
+    status=('Kunci web tersimpan' if cfg.get('web') else 'Peta standar')+' · '+('Kunci Android menunggu build' if cfg.get('android') else 'Android belum diatur')
+    return HTMLResponse("""<!doctype html><html lang=id><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+    <title>Performax Pro · Google Maps</title>
+    <style>body{font:16px/1.55 system-ui;color:#16372f;background:#f4faf8;margin:5vh auto;padding:20px;max-width:520px}input,button{font:inherit}input[type=password],button{box-sizing:border-box;width:100%;border:1px solid #b6cfc5;border-radius:12px;padding:13px;margin:8px 0 18px}button{background:#00694e;color:white}code{overflow-wrap:anywhere}a{color:#00694e}</style>
+    <b>PERFORMAX PRO · OWNER</b><h1>Google Maps</h1><strong>STATUS</strong>
+    <p>Gunakan dua kunci baru yang berbeda. Kosongkan kolom untuk mempertahankan kunci lama. Kunci web dipakai saat peta dibuka. Android native memerlukan APK baru.</p>
+    <p>Pro membatasi peta web hingga 100 pemuatan per hari UTC dan 2.500 dalam 32 hari berjalan. Periksa pemakaian akun penagihan bersama dan batas proyek di Google sebelum mengaktifkan.</p>
+    <form method=post autocomplete=off>
+    <label>Maps JavaScript API · khusus situs<br><code>https://performaxpro.radjadigitalcreative.com/*</code><input type=password name=web autocomplete=new-password maxlength=39 placeholder="Kunci web dan PWA"></label>
+    <label>Maps SDK for Android · <code>id.rdc.performaxpro</code><br>SHA-1 <code>F9:CA:C5:9E:96:E0:73:E6:7D:79:B6:F0:91:DA:8A:F4:F7:FA:57:11</code><input type=password name=android autocomplete=new-password maxlength=39 placeholder="Kunci Android"></label>
+    <label><input type=checkbox name=checked required> Saya telah membatasi kunci, mengecek kuota gratis dan mengatur batas di Google Cloud.</label>
+    <button>Simpan konfigurasi</button></form>
+    <form method=post><button name=disable value=yes>Nonaktifkan konfigurasi peta Pro</button></form>
+    <a href="/#profile">Kembali ke Profil</a></html>""".replace('STATUS',status),headers={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
+
+@app.post('/setup-maps')
+async def save_maps(request:Request):
+    import re,json,tempfile
+    from urllib.parse import parse_qs
+    require_owner(request)
+    if request.headers.get('content-type','').split(';')[0]!='application/x-www-form-urlencoded':
+        raise HTTPException(415)
+    body=b''
+    async for chunk in request.stream():
+        body+=chunk
+        if len(body)>1024:raise HTTPException(413)
+    form=parse_qs(body.decode('utf-8','replace'))
+    target=Path(path).with_name('owner-maps.json')
+    require_owner(request)
+    if form.get('disable')==['yes']:
+        target.unlink(missing_ok=True)
+    else:
+        if form.get('checked')!=['on'] or not ('web' in form or 'android' in form):raise HTTPException(400)
+        cfg=maps_config()
+        for field in ('web','android'):
+            if field in form:
+                value=form[field][0].strip()
+                if not re.fullmatch(r'AIza[A-Za-z0-9_-]{35}',value):raise HTTPException(400,'Format kunci salah')
+                cfg[field]=value
+        if cfg.get('web')==cfg.get('android'):raise HTTPException(400,'Pisahkan kunci web dan Android')
+        cfg['restricted']=True
+        with tempfile.NamedTemporaryFile(dir=target.parent,mode='w',delete=False) as out:
+            json.dump(cfg,out)
+        os.replace(out.name,target)
+    return RedirectResponse('/setup-maps',status_code=303)

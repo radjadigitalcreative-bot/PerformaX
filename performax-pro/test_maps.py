@@ -5,9 +5,9 @@ class OwnerMaps(unittest.TestCase):
     def test_access(self):
         owner=browser()
         signin(owner,'admin@gmail.com','owner')
-        with patch.dict(os.environ, PRO_MAPS_RESTRICTED='0'):
+        with patch.object(api,'maps_config',return_value={}):
             self.assertEqual(owner.post('/api/map-ticket').json(),{'state':'disabled'})
-        with patch.dict(os.environ, PRO_MAPS_WEB='AIza'+'a'*35,PRO_MAPS_RESTRICTED='1'):
+        with patch.object(api,'maps_config',return_value={'web':'AIza'+'a'*35}):
             self.assertEqual(browser().post('/api/map-ticket').status_code,401)
             response=owner.post('/api/map-ticket')
             self.assertEqual(response.json()['state'],'ok')
@@ -23,3 +23,16 @@ class OwnerMaps(unittest.TestCase):
             self.assertFalse(api.map_ticket(c,start+d*86400))
         self.assertFalse(api.map_ticket(c,start+25*86400))
         self.assertTrue(api.map_ticket(c,start+32*86400))
+    def test_setup(self):
+        c=browser()
+        self.assertEqual(c.get('/setup-maps').status_code,401)
+        self.assertEqual(c.post('/setup-maps',data={'disable':'yes'}).status_code,401)
+        signin(c,'admin@gmail.com','owner')
+        fake='AIza'+'x'*35
+        self.assertEqual(c.post('/setup-maps',data={'web':fake}).status_code,400)
+        self.assertEqual(c.post('/setup-maps',data={'web':fake,'android':fake,'checked':'on'}).status_code,400)
+        self.assertEqual(c.post('/setup-maps',data={'web':fake,'checked':'on'}).status_code,303)
+        self.assertNotIn(fake,c.get('/setup-maps').text)
+        self.assertEqual(c.post('/api/map-ticket').json()['key'],fake)
+        self.assertEqual(c.post('/setup-maps',data={'disable':'yes'}).status_code,303)
+        self.assertEqual(c.post('/api/map-ticket').json()['state'],'disabled')
