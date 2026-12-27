@@ -594,3 +594,40 @@ def finish_sender(request,state,code):
             try:os.link(f.name,target)
             except FileExistsError:return RedirectResponse('/setup-fcm?result=expired')
     return RedirectResponse('/setup-fcm')
+
+@app.post('/api/browser-test')
+def browser_test(request:Request,data:dict):
+    import push
+    require_owner(request)
+    mode=data.get('mode')
+    if mode not in ('web','pwa'):raise HTTPException(422)
+    sid=digest(request.cookies[cookie])
+    proof=secrets.token_urlsafe(32)
+    with db(True) as c:
+        uid=auth(c,request,True)['id']
+        device=c.execute('SELECT token FROM devices WHERE session=? AND uid=? AND token=?',
+                         (sid,uid,str(data.get('push','')))).fetchone()
+        if not device:raise HTTPException(409,'Aktifkan notifikasi di perangkat ini dahulu.')
+        c.execute("""CREATE TABLE IF NOT EXISTS browser_tests(
+          session TEXT, mode TEXT, proof TEXT UNIQUE, created INTEGER, shown INTEGER,
+          PRIMARY KEY(session,mode))""")
+        c.execute('DELETE FROM browser_tests WHERE created<?',(now()-86400,))
+        if c.execute('SELECT 1 FROM browser_tests WHERE session=? AND mode=? AND created>?',
+                     (sid,mode,now()-30)).fetchone():
+            raise HTTPException(429,'Tunggu 30 detik sebelum menguji ulang.')
+        c.execute('INSERT OR REPLACE INTO browser_tests VALUES(?,?,?,?,0)',(sid,mode,digest(proof),now()))
+    try:accepted=push.probe_browser(device['token'],proof,mode)
+    except Exception:accepted=False
+    if not accepted:raise HTTPException(502,'FCM gagal menerima pengujian. Coba aktifkan ulang.')
+    return True
+
+@app.post('/api/browser-shown')
+def browser_shown(request:Request,data:dict):
+    require_owner(request)
+    with db(True) as c:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='browser_tests'").fetchone():
+            raise HTTPException(409)
+        if not c.execute("""UPDATE browser_tests SET shown=? WHERE session=? AND proof=?
+            AND shown=0 AND created>?""",(now(),digest(request.cookies[cookie]),
+            digest(str(data.get('proof',''))),now()-180)).rowcount:raise HTTPException(409)
+    return True

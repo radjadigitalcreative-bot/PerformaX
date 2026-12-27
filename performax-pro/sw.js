@@ -10,6 +10,20 @@ self.addEventListener('fetch',e=>{
 self.addEventListener('push',event=>{
  let payload
  try{payload=event.data.json()}catch{return}
+ if(payload?.data?.type==='browser-probe'){
+  const {proof,mode}=payload.data
+  if(!['web','pwa'].includes(mode)||!proof)return
+  event.waitUntil((async()=>{
+   const label=mode==='pwa'?'PWA':'Web'
+   await self.registration.showNotification('Performax Pro · '+label,{
+    body:'Tes notifikasi Owner berhasil diterima.',icon:'/pro.svg',tag:'pro-test-'+mode})
+   const r=await fetch('/api/browser-shown',{method:'POST',credentials:'same-origin',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({proof})})
+   if(r.ok)for(const client of await self.clients.matchAll({type:'window',includeUncontrolled:true}))
+    client.postMessage({type:'pro-shown',mode})
+  })())
+  return
+ }
  if(payload?.data?.type!=='inbox')return
  event.waitUntil(self.registration.showNotification('Performax Pro',{
   body:'Ada pesan baru. Buka aplikasi untuk melihat detail.',icon:'/pro.svg',tag:'pro-inbox'

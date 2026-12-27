@@ -204,24 +204,42 @@ $('clock').onclick=async()=>{let action=me.shift?'stop':'start';let point
  point={lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy,observed:p.timestamp/1000}
  }
  await api('shift/'+action,'POST',point);await refresh()}
+const pushMode=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone?'pwa':'web'
+let lastShown=0
+navigator.serviceWorker?.addEventListener('message',e=>{
+ if(e.data?.type==='pro-shown'&&e.data.mode===pushMode()){
+  lastShown++
+  $('pushStatus').textContent='Notifikasi '+pushMode().toUpperCase()+' diterima dan ditampilkan.'
+ }
+})
 async function enableAlerts(manual){
  const report=s=>{$('pushStatus').textContent=s}
  if(!('Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window))return report('Push tidak tersedia di browser ini.')
  try{
-  if(manual && Notification.permission!=='granted')await Notification.requestPermission()
-  if(Notification.permission!=='granted')return report('Izinkan notifikasi di pengaturan browser.')
+  if(manual && Notification.permission==='default')await Notification.requestPermission()
+  if(Notification.permission!=='granted')return report('Buka pengaturan situs di browser → Notifikasi → Izinkan, lalu coba lagi.')
   const {ready,...cfg}=await api('browser-notifications')
   if(!ready)return report('Menunggu konfigurasi pengirim oleh Owner.')
   const [{initializeApp,getApps},{getMessaging,getToken,onMessage}]=await Promise.all([
     import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js'),
     import('https://www.gstatic.com/firebasejs/11.10.0/firebase-messaging.js')])
   const sdk=getMessaging(getApps()[0]||initializeApp(cfg))
-  const push=await getToken(sdk,{serviceWorkerRegistration:await navigator.serviceWorker.ready,vapidKey:'BL_8sElb_pMdjiM90kfFD-KTTvj6lfVM5hKQJpA2n3V--9p1TgsbQrtVu-NPU-m_D8thHQeHzgu9ajDmvEFau4k'})
+  const registration=await navigator.serviceWorker.register('/sw.js')
+  if(manual)await registration.update().catch(()=>{})
+  const worker=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(reject,15000))])
+  const push=await getToken(sdk,{serviceWorkerRegistration:worker,vapidKey:'BL_8sElb_pMdjiM90kfFD-KTTvj6lfVM5hKQJpA2n3V--9p1TgsbQrtVu-NPU-m_D8thHQeHzgu9ajDmvEFau4k'})
   if(!push)throw Error()
   await api('push','POST',{push})
   localStorage.setItem('pro.alerts','yes')
   report('Notifikasi aktif di perangkat ini.')
- }catch{report('Notifikasi belum aktif. Periksa izin dan koneksi lalu coba kembali.')}
+  if(manual && !$('ownerFiles').hidden){
+   const before=lastShown
+   try{
+    await api('browser-test','POST',{mode:pushMode(),push})
+    if(lastShown===before)report('FCM menerima tes '+pushMode().toUpperCase()+'. Menunggu konfirmasi perangkat.')
+   }catch(e){report('Notifikasi aktif. '+e.message)}
+  }
+ }catch(e){report('Aktivasi gagal. Periksa izin dan koneksi. '+(e.code||''))}
 }
 $('pushTest').onclick=async()=>{
  try{let r=await api('test-owner-push','POST',{});$('pushStatus').textContent='Tes masuk antrean untuk '+r.queued+' perangkat Owner. Periksa notifikasi.'}

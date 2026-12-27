@@ -60,3 +60,23 @@ class OwnerPush(unittest.TestCase):
             assert 'updated' in c.get('/callback',params=start('?renew=1')).headers['location']
             assert target.read_bytes()!=original and target.stat().st_mode & 0o077==0
             assert 'expired' in c.get('/callback',params=stale).headers['location']
+
+ def test_browser_receipts(self):
+    c=browser()
+    assert c.post('/api/browser-test',json={}).status_code==401
+    with api.db() as db:
+        sub=db.execute("select sub from staff where email='admin@gmail.com'").fetchone()[0] or 'owner'
+    signin(c,'admin@gmail.com',sub)
+    assert c.post('/api/push',json={'push':'browser-fixture'}).status_code==200
+    with patch('push.probe_browser',return_value=True) as send:
+        for mode in ('web','pwa'):
+            data=dict(mode=mode,push='browser-fixture')
+            assert c.post('/api/browser-test',json=dict(data,push='wrong')).status_code==409
+            assert c.post('/api/browser-test',json=data).status_code==200
+            assert c.post('/api/browser-test',json=data).status_code==429
+            assert c.post('/api/browser-shown',json=dict(proof='invalid')).status_code==409
+            receipt=dict(proof=send.call_args.args[1])
+            assert c.post('/api/browser-shown',json=receipt).status_code==200
+            assert c.post('/api/browser-shown',json=receipt).status_code==409
+    with api.db(True) as db:
+        db.execute("delete from devices where token='browser-fixture'")

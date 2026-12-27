@@ -70,3 +70,20 @@ def validate_refresh(refresh,client,secret):
         headers={'Authorization':'Bearer '+cred.token},timeout=8,
         json={'validate_only':True,'message':{'topic':'performax-pro-validation','data':{'type':'inbox'}}})
     return r.status_code==200
+
+def probe_browser(token,proof,mode):
+    with open(os.environ['GOOGLE_APPLICATION_CREDENTIALS']) as src:
+        info=json.load(src)
+    if info.get('type')=='owner_oauth':
+        cred=owner_credentials(info['refresh_token'],os.environ['GOOGLE_CLIENT_ID'],os.environ['GOOGLE_CLIENT_SECRET'])
+    else:
+        from google.oauth2 import service_account
+        from google.auth.transport.requests import Request
+        cred=service_account.Credentials.from_service_account_info(info,
+            scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+        cred.refresh(Request())
+    res=httpx.post('https://fcm.googleapis.com/v1/projects/radja-digital-creative/messages:send',
+        headers={'Authorization':'Bearer '+cred.token},timeout=8,
+        json={'message':{'token':token,'webpush':{'headers':{'TTL':'120','Urgency':'high'}},
+              'data':{'type':'browser-probe','proof':proof,'mode':mode}}})
+    return res.status_code==200
