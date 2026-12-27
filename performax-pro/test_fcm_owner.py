@@ -36,8 +36,8 @@ class OwnerPush(unittest.TestCase):
     with tempfile.TemporaryDirectory() as folder,patch.object(api,'Path',lambda _:Path(folder)/'test.db'):
         Path(folder,'web-firebase-client').write_text('test')
         assert c.post('/fcm-connect',headers={'Origin':'https://bad.invalid'}).status_code==403
-        def start():
-            q=parse_qs(urlparse(c.post('/fcm-connect').headers['location']).query)
+        def start(suffix=''):
+            q=parse_qs(urlparse(c.post('/fcm-connect'+suffix).headers['location']).query)
             assert q['access_type']==['offline'] and api.FCM_SCOPE in q['scope'][0]
             return {'code':'dummy','state':q['state'][0]}
         with patch('api.httpx.post') as post,patch('api.verified') as v,patch('push.validate_refresh',return_value=True):
@@ -50,3 +50,13 @@ class OwnerPush(unittest.TestCase):
             assert c.get('/callback',params=start()).headers['location']=='/setup-fcm'
             assert c.post('/fcm-connect').status_code==409
             assert Path(folder,'pro-sender.json').stat().st_mode & 0o077==0
+            target=Path(folder,'pro-sender.json')
+            original=target.read_bytes()
+            post.return_value.json.return_value.update(refresh_token='replacement')
+            with patch('push.validate_refresh',return_value=False):
+                assert 'failed' in c.get('/callback',params=start('?renew=1')).headers['location']
+                assert target.read_bytes()==original
+            stale=start('?renew=1')
+            assert 'updated' in c.get('/callback',params=start('?renew=1')).headers['location']
+            assert target.read_bytes()!=original and target.stat().st_mode & 0o077==0
+            assert 'expired' in c.get('/callback',params=stale).headers['location']

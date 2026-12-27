@@ -398,6 +398,12 @@ def release_apk(request:Request):
         raise HTTPException(404)
     return FileResponse(apk,media_type='application/vnd.android.package-archive',filename=apk.name)
 
+def sender_version(target):
+    import json
+    if not target.exists():return ''
+    raw=target.read_text()
+    return digest(raw) if json.loads(raw).get('type')=='owner_oauth' else None
+
 @app.get('/setup-fcm')
 def setup_fcm(request:Request):
     from fastapi.responses import HTMLResponse
@@ -407,7 +413,11 @@ def setup_fcm(request:Request):
             return HTMLResponse('<meta name="viewport" content="width=device-width,initial-scale=1"><h2>Performax Pro</h2><p>Masuk sebagai Owner, lalu pilih Profil → Pengaturan FCM.</p><a href="/login">Masuk dengan Google</a>')
         raise
     if Path(path).with_name('pro-sender.json').exists():
-        return HTMLResponse('Pengirim sudah terpasang. Unggahan dikunci. <a href="/#profile">Kembali ke Profil</a>')
+        renew=sender_version(Path(path).with_name('pro-sender.json'))
+        msg={'failed':'Validasi gagal. Pengirim sebelumnya tetap tersimpan.','expired':'Sesi berakhir atau izin sudah berubah.','updated':'Izin baru berhasil divalidasi dan disimpan.'}.get(request.query_params.get('result'),'')
+        form="""<p>Setelah OAuth RDC berstatus In production, perbarui izin pengiriman dengan akun Owner yang sama.</p>
+        <form method=post action="/fcm-connect?renew=1"><button>Perbarui izin Google FCM</button></form>""" if renew else ''
+        return HTMLResponse('<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><main style="max-width:32rem;margin:3rem auto;font:17px/1.6 system-ui;color:#162844"><h2>Performax Pro · FCM</h2>Pengirim sudah terpasang. Unggahan dikunci.<p>'+msg+'</p>'+form+'<p><a href="/#profile">Kembali ke Profil</a></p></main>')
     has_web=Path(path).with_name('web-firebase-client').is_file()
     if has_web:
         msg={'failed':'Google belum memberi izin atau uji FCM gagal. Cek izin pengiriman di proyek RDC.','expired':'Sesi sudah berakhir. Silakan ulangi.'}.get(request.query_params.get('result'),'')
@@ -526,13 +536,14 @@ FCM_SCOPE='https://www.googleapis.com/auth/firebase.messaging'
 def start_sender(request:Request):
     require_owner(request)
     target=Path(path).with_name('pro-sender.json')
-    if target.exists() or not target.with_name('web-firebase-client').is_file():
+    version=sender_version(target)
+    if version is None or bool(version)!=(request.query_params.get('renew')=='1') or not target.with_name('web-firebase-client').is_file():
         raise HTTPException(409)
     state='fcm.'+secrets.token_urlsafe(32)
     sid=request.cookies[cookie]
     with db(True) as c:
         c.execute('DELETE FROM challenges WHERE expires<=?',(now(),))
-        c.execute('INSERT INTO challenges VALUES(?,?)',(digest(sid+state),now()+600))
+        c.execute('INSERT INTO challenges VALUES(?,?)',(digest(sid+state+version),now()+600))
     return RedirectResponse('https://accounts.google.com/o/oauth2/v2/auth?'+urlencode(dict(
         client_id=client,redirect_uri=callback,response_type='code',scope='openid email '+FCM_SCOPE,
         access_type='offline',prompt='consent',state=state,nonce=digest(state),
@@ -543,11 +554,13 @@ def finish_sender(request,state,code):
     from push import validate_refresh
     require_owner(request)
     sid=request.cookies[cookie]
-    with db(True) as c:
-        valid=c.execute('DELETE FROM challenges WHERE state=? AND expires>?',(digest(sid+state),now())).rowcount
-        owner=auth(c,request,True)
     target=Path(path).with_name('pro-sender.json')
-    if not valid or target.exists():
+    version=sender_version(target)
+    if version is None:raise HTTPException(409)
+    with db(True) as c:
+        valid=c.execute('DELETE FROM challenges WHERE state=? AND expires>?',(digest(sid+state+version),now())).rowcount
+        owner=auth(c,request,True)
+    if not valid:
         return RedirectResponse('/setup-fcm?result=expired')
     fail=RedirectResponse('/setup-fcm?result=failed')
     if not code:return fail
@@ -568,6 +581,16 @@ def finish_sender(request,state,code):
         json.dump({'type':'owner_oauth','refresh_token':refresh},f)
         f.flush()
         os.fsync(f.fileno())
-        try:os.link(f.name,target)
-        except FileExistsError:pass
+        with db(True) as c:
+            auth(c,request,True)
+            if sender_version(target)!=version:return RedirectResponse('/setup-fcm?result=expired')
+            if version:
+                staged=f.name+'.ready'
+                os.link(f.name,staged)
+                try:os.replace(staged,target)
+                finally:
+                    if os.path.exists(staged):os.unlink(staged)
+                return RedirectResponse('/setup-fcm?result=updated')
+            try:os.link(f.name,target)
+            except FileExistsError:return RedirectResponse('/setup-fcm?result=expired')
     return RedirectResponse('/setup-fcm')

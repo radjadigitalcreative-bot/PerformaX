@@ -23,14 +23,20 @@ def dispatch(db):
     url='https://fcm.googleapis.com/v1/projects/'+os.environ['PRO_FCM_PROJECT']+'/messages:send'
     with httpx.Client(timeout=6) as client:
         for r in rows:
-            response=client.post(url,headers={'Authorization':'Bearer '+cred.token},
+            try:
+                response=client.post(url,headers={'Authorization':'Bearer '+cred.token},
                 json={'message':{'token':r['token'],'android':{'priority':'HIGH','ttl':'300s'},
                                  'data':{'type':'inbox'}}})
+            except httpx.TransportError:
+                continue
             with db(True) as c:
                 if response.status_code==200:
                     c.execute('INSERT OR REPLACE INTO sent VALUES(?,?)',(r['session'],r['last']))
                 elif response.status_code==404:
-                    c.execute('DELETE FROM devices WHERE session=?',(r['session'],))
+                    try:details=response.json()['error']['details']
+                    except (ValueError,KeyError,TypeError):continue
+                    if isinstance(details,list) and any(isinstance(d,dict) and d.get('errorCode')=='UNREGISTERED' for d in details):
+                        c.execute('DELETE FROM devices WHERE session=? AND token=?',(r['session'],r['token']))
 
 def verify_sender(info):
     from google.oauth2 import service_account
