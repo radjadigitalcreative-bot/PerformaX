@@ -163,7 +163,12 @@ public class Main extends Activity {
    card.detail.setTextSize(18);card.detail.setText(here+" hadir    "+leave+" izin    "+Math.max(0,total-here-leave)+" belum");
   }
   if(owner&&(home||tab.equals("Peta"))){
-   label("Peta tim",21);buildMap();label("Perlu perhatian",20);
+   label("Peta tim",21);buildMap();
+   if(home){
+    LinearLayout quick=new LinearLayout(this);page.addView(quick);
+    for(String t:new String[]{"Tugas","Jadwal","Pesan","Lainnya"})tile(quick,t,false,()->select(t));
+   }
+   label("Perlu perhatian",20);
    JSONObject counts=w.optJSONObject("overview").optJSONObject("attendance");
    int pendingJobs=0;
    JSONArray list=w.optJSONArray("jobs");
@@ -174,20 +179,39 @@ public class Main extends Activity {
    if(counts!=null)label(counts.optInt("missing")+" karyawan belum absen",15);
    label(pendingJobs+" tugas mendesak",15).setTextColor(pendingJobs>0?0xffbe352e:PINE);
   }
-  if(tab.equals("Profil")){label(u.optString("name"),21);label(u.optString("email"),15);}
+  if(tab.equals("Profil")){
+   label(u.optString("name"),21);label(u.optString("email"),15);
+   button("Semua menu",()->select("Lainnya"));
+   menu("Hak akses dan keamanan","profile","securityPanel");
+   if(owner)menu("Uji notifikasi Owner","profile","ownerFiles");
+   if(!owner)button("Riwayat absensi",()->select("Riwayat"));
+   button("Izin notifikasi Android",()->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())));
+   workLocation.setVisibility(owner?View.GONE:View.VISIBLE);
+   offline.setVisibility(owner?View.GONE:View.VISIBLE);
+  }
   if(tab.equals("Jadwal")){
+   menu(owner?"Tambah jadwal dan atur radius":"Detail jadwal kerja","plans",owner?"plan":"plans");
+   if(owner)menu("Cabang dan radius GPS","plans","site");
    JSONArray plans=w.optJSONArray("plans");
    if(plans.length()==0)label("Belum ada jadwal.",16);
    for(int i=0;i<plans.length();i++){JSONObject p=plans.optJSONObject(i);label(p.optString("branch")+"  •  "+fmt("dd MMM  HH:mm",p.optLong("begin"))+" – "+fmt("HH:mm",p.optLong("end")),16);}
   }
-  if(tab.equals("Izin")){button("Ajukan izin atau cuti",()->open("hr"));button("Laporan harian",()->note("case"));}
-  if(tab.equals("Riwayat"))history();
-  if(tab.equals("Lainnya")||tab.equals("Kinerja")){
-   button("Kinerja dan laporan",()->open("performance"));
-   if(!admin){button("Slip gaji",()->open("pay"));button("Catatan offline",this::offlineNote);}
-   button("Tugas lengkap",()->open("jobs"));button("Pengaturan",()->select("Profil"));
+  if(tab.equals("Izin")){
+   menu("Ajukan izin atau cuti","hr","hr");
+   menu("Pengajuan lembur","hr","overtime");
+   menu("Pinjaman","hr","loan");
+   menu("Banding","hr","appeal");
+   menu("Pengunduran diri","hr","resign");
+   button("Laporan harian",()->note("case"));
   }
-  if(owner&&tab.equals("Tim")){button("Kelola tim dan cabang",()->open("team"));button("Tugas tim",()->select("Tugas"));}
+  if(tab.equals("Riwayat"))history();
+  if(tab.equals("Lainnya")||owner&&tab.equals("Tim"))directory(owner);
+  if(tab.equals("Kinerja")){
+   menu("Rekap bulanan dan ekspor Excel","performance","period");
+   menu("Slip gaji dan PDF","pay","period");
+   menu(owner?"Administrasi dan KPI":"Pengajuan dan laporan","hr","hr");
+   if(owner)menu("Riwayat kehadiran","team","history");
+  }
   JSONObject security=w.optJSONObject("security");
   if(owner&&security!=null&&(home||tab.equals("Tim"))){
    JSONArray pending=security.optJSONArray("requests"),team=security.optJSONArray("team");
@@ -205,6 +229,10 @@ public class Main extends Activity {
    }
   }
   if(home&&!owner||tab.equals("Tugas")){
+  if(!home){
+   if(owner){menu("Buat tugas","jobs","job");menu("Susun tugas dengan AI","jobs","draftJob");}
+   menu("Hari ini, mendatang dan riwayat","jobs","tabs");
+  }
   label(home?"Tugas hari ini":"Semua tugas",20);
   JSONArray jobs=w.optJSONArray("jobs");
   int done=0,totalJobs=0;
@@ -226,6 +254,7 @@ public class Main extends Activity {
    TextView job=label((hot?"Mendesak  •  ":"")+j.optString("title")+"\n"+fmt("dd MMM  HH:mm",j.optLong("due"))+" WIB",16);
    job.setBackground(shape(this,hot?0xffffefed:0xffeff7f4,15));job.setTextColor(hot?0xffab3328:INK);job.setPadding(d(14),d(14),d(14),d(14));
    ((LinearLayout.LayoutParams)job.getLayoutParams()).topMargin=d(10);
+   job.setOnClickListener(v->open("jobs","tabs"));
    if(!admin&&state.equals("open"))button("Mulai",()->post("job/"+id+"/start",new JSONObject()));
    if(!admin&&state.equals("doing")){
     button("Checklist",()->checklist(id));
@@ -235,6 +264,10 @@ public class Main extends Activity {
   button("Buka semua tugas",()->open("jobs"));
   }
   if(tab.equals("Pesan")||owner&&home){
+  if(tab.equals("Pesan")){
+   menu("Percakapan tim","mail","people");
+   if(owner){menu("Kirim pesan atau peringatan AI","mail","messageForm");menu("Pengingat karyawan","rules","policy");}
+  }
   label("Pesan terbaru",20);
   JSONArray mail=w.optJSONArray("inbox");
   for(int i=0;i<Math.min(20,mail.length());i++){
@@ -249,7 +282,40 @@ public class Main extends Activity {
  LinearLayout page;
  TextView info;
  Emerald.Card card;
- void open(String view){startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(Pro.base+"#"+view)));}
+ void open(String view){open(view,"");}
+ void open(String view,String focus){
+  if(user==null||!Workspace.routes.containsKey(view))return;
+  if((view.equals("team")||view.equals("rules"))&&!user.optBoolean("owner"))return;
+  startActivity(new Intent(this,Workspace.class).putExtra("route",view).putExtra("focus",focus));
+ }
+ void menu(String title,String route,String focus){button(title,()->open(route,focus));}
+ void directory(boolean owner){
+  label("Pekerjaan",20);
+  menu(owner?"Buat dan kelola tugas":"Tugas, checklist dan bukti","jobs",owner?"job":"jobs");
+  menu("Pesan dan diskusi","mail","people");
+  menu(owner?"Jadwal dan radius cabang":"Jadwal kerja","plans",owner?"site":"plans");
+  if(owner){
+   label("Pengelolaan tim",20);
+   menu("Daftarkan karyawan","team","add");
+   menu("Perusahaan, cabang dan atasan","team","unit");
+   menu("Perangkat dan hak akses","team","securityPanel");
+   menu("Riwayat kehadiran","team","history");
+   menu("Lokasi dan riwayat rute","team","map");
+   menu("Pemeriksaan kehadiran","team","reviews");
+   label("Pengingat dan AI",20);
+   menu("Aturan pengingat otomatis","rules","policy");
+   menu("Pesan khusus dan draf AI","mail","messageForm");
+   menu("Peringatan aplikasi RDC","mail","source");
+  }else{
+   menu("Persetujuan rute dan verifikasi wajah","attendance","worker");
+   button("Catatan offline",this::offlineNote);
+  }
+  label("Administrasi",20);
+  menu(owner?"Pengajuan, gaji, bonus dan KPI":"Cuti, lembur, pinjaman dan laporan","hr","hr");
+  menu(owner?"Rekap tim, Excel dan slip PDF":"Kinerja dan absensi","performance","period");
+  if(!owner)menu("Slip gaji","pay","period");
+  menu("Keamanan akun","profile","securityPanel");
+ }
  int d(int x){return dp(this,x);}
  Dialog dialog;
  TextView label(String s,int size){
@@ -286,15 +352,10 @@ public class Main extends Activity {
   nativePage=new LinearLayout(this);nativePage.setOrientation(1);page.addView(nativePage);
   options=new LinearLayout(this);options.setOrientation(1);options.setVisibility(View.GONE);page.addView(options);
   LinearLayout mainPage=page;page=options;
-  button("Catatan offline",this::offlineNote);
+  button("Catatan offline",this::offlineNote);offline=page.getChildAt(page.getChildCount()-1);
   button("Muat ulang",this::recreate);
-  label("Portal lengkap",19);
-  LinearLayout quick=new LinearLayout(this);page.addView(quick);
-  String[] names={"Tugas","Pesan","Kinerja","Profil"},links={"jobs","mail","performance","profile"};
-  for(int j=0;j<links.length;j++){
-   String link=links[j];Button btn=new Button(this);style(btn,true);btn.setText(names[j]);btn.setTextSize(13);btn.setPadding(0,0,0,0);
-   btn.setOnClickListener(v->open(link));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f);lp.setMargins(d(2),d(10),d(2),0);quick.addView(btn,lp);
-  }
+  workLocation=new LinearLayout(this);workLocation.setOrientation(1);page.addView(workLocation);page=workLocation;
+  menu("Persetujuan rute dan pemeriksaan wajah","attendance","worker");
   label("Lokasi kerja",21);
   label("Mulai shift sebelum berbagi. Saat berbagi, pemilik melihat titik dan waktu terakhir. Jika lokasi dimatikan saat layanan berjalan, pemilik menerima peringatan. Jika riwayat disetujui di portal, titik offline ditampung di memori selama shift, maksimal satu jam. Hentikan berbagi kapan saja.",16);
   button("Bagikan lokasi shift",()->{
@@ -308,6 +369,7 @@ public class Main extends Activity {
    }catch(Exception ex){say("Cek sesi, jaringan dan shift aktif.");}});
   });
   button("Hentikan berbagi",()->stopService(new Intent(this,Tracker.class)));
+  page=options;
   button("Putuskan perangkat",()->Pro.io.execute(()->{
    try{Pro.call("/api/unlink",new JSONObject());Pro.clear();runOnUiThread(this::recreate);}
    catch(Exception err){say("Periksa jaringan atau sesi.");}
@@ -331,7 +393,7 @@ public class Main extends Activity {
    }catch(SecurityException e){runOnUiThread(this::recreate);}catch(Exception e){say("Koneksi terputus");}
   });
  }
- protected void onPause(){punch.close();visible=null;super.onPause();}
+ protected void onPause(){clearMap();punch.close();visible=null;super.onPause();}
  void urgent(JSONObject x){
   runOnUiThread(()->{
    if(visible!=this||dialog!=null&&dialog.isShowing())return;
@@ -347,7 +409,7 @@ public class Main extends Activity {
  String tab="Beranda";
  JSONObject user,work;
  TextView greeting,date;
- LinearLayout nav,options;
+ LinearLayout nav,options,workLocation;View offline;
  ScrollView root;
  android.webkit.WebView map;
  String fmt(String format,long t){
@@ -412,7 +474,7 @@ public class Main extends Activity {
   }catch(Exception e){say("Riwayat belum tersedia.");}});
  }
  void clearMap(){
-  if(map!=null){nativePage.removeView(map);map.destroy();map=null;}
+  if(map!=null){nativePage.removeView(map);map.stopLoading();map.destroy();map=null;}
  }
  void buildMap(){
   if(!user.optBoolean("owner"))return;
@@ -420,23 +482,37 @@ public class Main extends Activity {
   view.getSettings().setAllowFileAccess(false);view.getSettings().setAllowContentAccess(false);
   view.getSettings().setJavaScriptEnabled(true);
   view.setWebViewClient(new android.webkit.WebViewClient(){
-   public boolean shouldOverrideUrlLoading(android.webkit.WebView v,android.webkit.WebResourceRequest req){return true;}
-   public void onPageFinished(android.webkit.WebView v,String url){if(map==v)updateMap(view);}
-  });
-  page.addView(view,new LinearLayout.LayoutParams(-1,d(tab.equals("Peta")?440:250)));
-  view.loadDataWithBaseURL(Pro.base+"/","<meta name='viewport' content='width=device-width,initial-scale=1'><link rel='stylesheet' href='/leaflet.css'><div style='position:absolute;inset:0' id='m'></div><script src='/leaflet.js'></script><script>const m=L.map('m').setView([-2,118],4),group=L.layerGroup().addTo(m);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(m);let first=true;function render(a){group.clearLayers();for(let [x,y,n,live] of a){let p=document.createElement('b');p.textContent=n;L.circleMarker([x,y],{radius:10,color:'white',fillOpacity:1,fillColor:live?'#00784a':'#677'}).bindTooltip(p).addTo(group)}if(first&&a.length){m.fitBounds(a.map(t=>t.slice(0,2)),{maxZoom:16,padding:[24,24]});first=false}}</script>","text/html","UTF-8",null);
-  if(tab.equals("Peta"))button("Detail dan riwayat tim",()->open("team"));
- }
- void updateMap(android.webkit.WebView v){
-  if(map!=v||visible!=this)return;
-  Pro.io.execute(()->{try{
-   JSONArray rows=new JSONArray(Pro.call("/api/team",null)),points=new JSONArray();
-   for(int i=0;i<rows.length();i++){
-    JSONObject x=rows.optJSONObject(i);
-    if(!x.isNull("lat"))points.put(new JSONArray().put(x.getDouble("lat")).put(x.getDouble("lon")).put(x.optString("name")).put("live".equals(x.optString("status"))));
+   public boolean shouldOverrideUrlLoading(android.webkit.WebView v,android.webkit.WebResourceRequest r){
+    Uri link=r.getUrl();
+    if(user.optBoolean("owner")&&r.isForMainFrame()&&r.hasGesture()&&"https".equals(link.getScheme())
+        &&"www.google.com".equals(link.getEncodedAuthority())&&"/maps/search/".equals(link.getPath())){
+     String coords=link.getQueryParameter("query");
+     if(coords!=null&&coords.matches("-?[0-9]+([.][0-9]+)?,-?[0-9]+([.][0-9]+)?")){
+      Uri address=Uri.parse("https://www.google.com/maps/search/?api=1&query="+Uri.encode(coords));
+      new AlertDialog.Builder(Main.this).setTitle("Buka Google Maps?")
+       .setMessage("Koordinat titik ini akan dibagikan ke Google Maps.").setNegativeButton("Batal",null)
+       .setPositiveButton("Buka",(d,i)->{try{startActivity(new Intent(Intent.ACTION_VIEW,address));}
+        catch(ActivityNotFoundException e){say("Google Maps atau browser belum tersedia.");}}).show();
+     }
+    }
+    return true;
    }
-   runOnUiThread(()->{if(map==v&&visible==this){v.evaluateJavascript("render("+points+")",null);v.postDelayed(()->updateMap(v),15000);}});
-  }catch(Exception e){runOnUiThread(()->{if(map==v){clearMap();say("Peta tidak tersedia. Muat ulang.");}});}});
+  });
+  page.addView(view,new LinearLayout.LayoutParams(-1,d(tab.equals("Peta")?465:310)));
+  String token=Pro.prefs.getString("token","");
+  if(token.isEmpty())return;
+  try(java.io.InputStream file=getAssets().open("live.html");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+   byte[] buf=new byte[4096];int n;while((n=file.read(buf))!=-1)out.write(buf,0,n);
+   String html=out.toString("UTF-8");
+   android.webkit.CookieManager cookies=android.webkit.CookieManager.getInstance();
+   cookies.setAcceptThirdPartyCookies(view,false);
+   cookies.setCookie(Pro.base+"/","__Host-pro="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict",ok->{
+    if(map!=view||visible!=this)return;
+    if(!ok){say("Sesi peta belum tersedia.");return;}
+    view.loadDataWithBaseURL(Pro.base+"/",html,"text/html","UTF-8",null);
+   });
+  }catch(Exception e){say("Gagal membuka peta.");}
+  if(tab.equals("Peta"))menu("Detail dan riwayat tim","team","map");
  }
  protected void onDestroy(){clearMap();super.onDestroy();}
 }

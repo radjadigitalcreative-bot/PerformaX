@@ -47,6 +47,9 @@ public class Pro extends Application {
   }finally{h.disconnect();}
  }
  static void clear(){
+  new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+   try{android.webkit.CookieManager.getInstance().setCookie(base+"/","__Host-pro=; Path=/; Max-Age=0; Secure; HttpOnly");}catch(Exception ignored){}
+  });
   prefs.edit().clear().apply();app.stopService(new Intent(app,Tracker.class));
   app.getSystemService(NotificationManager.class).cancelAll();
  }

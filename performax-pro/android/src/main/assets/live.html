@@ -1,0 +1,93 @@
+<!doctype html><html lang="id"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f9f6;color:#14251f;font:14px system-ui}#m{height:calc(100vh - 94px);background:#e1eee9;border-radius:14px}#status{font-weight:600;color:#145841;padding:7px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#people{display:flex;gap:9px;overflow-x:auto;padding:2px 6px 5px}button,a.go{border:none;border-radius:10px;background:#006647;color:white;padding:8px 12px;white-space:nowrap;display:inline-block;text-decoration:none;font-size:13px}button{padding:7px 12px}small{display:block;margin-top:2px;color:#daf5ea}button.old{background:#536373}
+</style>
+<div id="m"></div><div id="status" role="status">Menghubungkan lokasi tim…</div><div id="people"></div>
+<script>
+const statusLine=document.querySelector('#status'),people=document.querySelector('#people'),markers=new Map()
+let map,stream,first=true,active=true,busy=false,dirty=false,signature='',last=0,rows=[],selected=null
+const label=(x)=>x.name+' · '+new Date(x.observed*1000).toLocaleTimeString('id-ID',{hour12:false,timeZone:'Asia/Jakarta'})+' WIB'
+function detail(x){
+ const d=document.createElement('div'),n=document.createElement('p'),a=document.createElement('a')
+ n.textContent=label(x)+' · ±'+Math.round(x.accuracy)+' m'+(x.status==='live'?'':' · Terakhir')
+ a.textContent='Buka di Google Maps';a.className='go'
+ a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.lat+','+x.lon)
+ d.append(n,a);return d
+}
+function choose(id){
+ const x=rows.find(r=>r.id===id)
+ if(!x)return
+ selected=id
+ if(!map){document.querySelector('#m').replaceChildren(detail(x));return}
+ map.setView([x.lat,x.lon],16);markers.get(id)?.openPopup()
+}
+function draw(){
+ const pins=new Set(rows.map(x=>x.id))
+ for(const [id,m] of markers)if(!pins.has(id)){m.remove();markers.delete(id)}
+ for(const x of rows){
+  const pos=[x.lat,x.lon],color=x.status==='live'?'#00784a':'#64748b'
+  if(!map)continue
+  let m=markers.get(x.id)
+  if(!m){m=L.circleMarker(pos,{radius:11,weight:3,color:'white',fillColor:color,fillOpacity:1}).addTo(map).bindPopup(detail(x));markers.set(x.id,m)}
+  else if(m.stamp!==JSON.stringify(x)){m.setLatLng(pos).setStyle({fillColor:color});m.setPopupContent(detail(x))}
+  m.stamp=JSON.stringify(x)
+ }
+ if(map&&first&&rows.length){map.fitBounds(rows.map(x=>[x.lat,x.lon]),{maxZoom:16,padding:[24,24]});first=false}
+ if(!map&&selected!=null){if(pins.has(selected))choose(selected);else document.querySelector('#m').replaceChildren()}
+ const hash=JSON.stringify(rows.map(x=>[x.id,x.name,x.status]))
+ if(hash!==signature){
+  signature=hash
+  const scroll=people.scrollLeft
+  people.replaceChildren(...rows.map(x=>{
+   const b=document.createElement('button'),s=document.createElement('small')
+   b.textContent=x.name;b.onclick=()=>choose(x.id)
+   s.textContent=x.status==='live'?'Terkini':'Posisi terakhir';b.append(s)
+   if(x.status!=='live')b.className='old'
+   return b
+  }))
+  people.scrollLeft=scroll
+ }
+}
+function revoke(){
+ active=false;stream?.close();rows=[];draw();map?.remove();map=null
+ document.querySelector('#m').replaceChildren();statusLine.textContent='Akses berakhir. Masuk kembali.'
+}
+async function update(){
+ if(!active)return
+ if(busy){dirty=true;return}
+ busy=true
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),7000)
+ try{
+  const r=await fetch('/api/team',{signal:ctrl.signal,cache:'no-store'})
+  if(r.status===401||r.status===403){revoke();return}
+  if(!r.ok)throw Error()
+  const list=await r.json()
+  if(!active)return
+  rows=list.filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lon))
+  last=Date.now();draw()
+  statusLine.textContent=rows.length?rows.filter(x=>x.status==='live').length+' terkini · '+rows.length+' titik · Pilih nama':'Belum ada lokasi yang dibagikan'
+ }catch(e){if(active){rows=[];draw();statusLine.textContent='Jaringan terputus · Menghubungkan ulang…'}}
+ finally{clearTimeout(timer);busy=false;if(dirty){dirty=false;setTimeout(update,300)}}
+}
+function connect(){
+ if(!active)return
+ stream?.close()
+ stream=new EventSource('/api/events')
+ stream.onmessage=e=>{if(e.data==='revoked')revoke();else if(Date.now()-last>250)update();else setTimeout(update,300)}
+ stream.onerror=()=>{if(active)statusLine.textContent='Menghubungkan ulang…'}
+}
+function init(){
+ if(map||!active||!window.L)return
+ map=L.map('m').setView([-2,118],4)
+ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map)
+ draw()
+}
+update();connect()
+setInterval(()=>{if(active&&Date.now()-last>6000)update()},3000)
+addEventListener('online',()=>{update();connect()})
+addEventListener('pagehide',()=>{active=false;stream?.close()})
+const css=document.createElement('link');css.rel='stylesheet';css.href='/leaflet.css';document.head.append(css)
+const leaflet=document.createElement('script');leaflet.src='/leaflet.js';leaflet.onload=init;leaflet.onerror=()=>{document.querySelector('#m').textContent='Pilih nama untuk membuka Google Maps.'};document.head.append(leaflet)
+</script></html>
