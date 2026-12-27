@@ -1,5 +1,5 @@
 """Send a wakeup only. The device must fetch private content after authentication."""
-import os,time,httpx
+import os,time,httpx,json
 
 def dispatch(db):
     from google.oauth2 import service_account
@@ -12,9 +12,14 @@ def dispatch(db):
         AND i.id>coalesce(sent.last,0) GROUP BY d.session LIMIT 100""",(int(time.time()),)).fetchall()
     if not rows:
         return
-    cred=service_account.Credentials.from_service_account_file(os.environ['GOOGLE_APPLICATION_CREDENTIALS'],
-        scopes=['https://www.googleapis.com/auth/firebase.messaging'])
-    cred.refresh(Request())
+    with open(os.environ['GOOGLE_APPLICATION_CREDENTIALS']) as src:
+        info=json.load(src)
+    if info.get('type')=='owner_oauth':
+        cred=owner_credentials(info['refresh_token'],os.environ['GOOGLE_CLIENT_ID'],os.environ['GOOGLE_CLIENT_SECRET'])
+    else:
+        cred=service_account.Credentials.from_service_account_info(info,
+            scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+        cred.refresh(Request())
     url='https://fcm.googleapis.com/v1/projects/'+os.environ['PRO_FCM_PROJECT']+'/messages:send'
     with httpx.Client(timeout=6) as client:
         for r in rows:
@@ -43,3 +48,19 @@ def verify_sender(info):
         json={'validate_only':True,'message':{'topic':'performax-pro-validation','data':{'type':'inbox'}}})
     if response.status_code!=200:raise ValueError()
     return clean
+
+
+def owner_credentials(refresh,client,secret):
+    from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import Request
+    cred=Credentials(None,refresh_token=refresh,client_id=client,client_secret=secret,
+        token_uri='https://oauth2.googleapis.com/token',scopes=['https://www.googleapis.com/auth/firebase.messaging'])
+    cred.refresh(Request())
+    return cred
+
+def validate_refresh(refresh,client,secret):
+    cred=owner_credentials(refresh,client,secret)
+    r=httpx.post('https://fcm.googleapis.com/v1/projects/radja-digital-creative/messages:send',
+        headers={'Authorization':'Bearer '+cred.token},timeout=8,
+        json={'validate_only':True,'message':{'topic':'performax-pro-validation','data':{'type':'inbox'}}})
+    return r.status_code==200

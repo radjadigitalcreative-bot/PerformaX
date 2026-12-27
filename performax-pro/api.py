@@ -123,6 +123,8 @@ def verified(token,nonce):
 def complete(request:Request, state:str='',code:str=''):
     if not client or not secret:
         raise HTTPException(503)
+    if state.startswith('fcm.'):
+        return finish_sender(request,state,code)
     denied=RedirectResponse('/?denied')
     if not code or not state or state!=request.cookies.get('__Host-state'):
         return denied
@@ -407,6 +409,17 @@ def setup_fcm(request:Request):
     if Path(path).with_name('pro-sender.json').exists():
         return HTMLResponse('Pengirim sudah terpasang. Unggahan dikunci. <a href="/#profile">Kembali ke Profil</a>')
     has_web=Path(path).with_name('web-firebase-client').is_file()
+    if has_web:
+        msg={'failed':'Google belum memberi izin atau uji FCM gagal. Cek izin pengiriman di proyek RDC.','expired':'Sesi sudah berakhir. Silakan ulangi.'}.get(request.query_params.get('result'),'')
+        return HTMLResponse("""<!doctype html><html lang=id><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+        <title>Performax Pro · Notifikasi</title>
+        <style>body{font:17px/1.55 system-ui;color:#12394a;max-width:490px;margin:7vh auto;padding:24px}button{font:inherit;background:#006452;border:0;border-radius:14px;color:white;padding:14px 20px}strong{color:#952d1a}</style>
+        <b>PERFORMAX PRO · OWNER</b><h2>Hubungkan notifikasi</h2><strong>RESULT</strong>
+        <p>Gunakan akun pemilik RDC. Login karyawan tetap sama. Tidak perlu membuat kunci JSON.</p>
+        <p>Jika disetujui, VPS Jakarta menyimpan token pembaruan agar dapat mengirim notifikasi saat Anda keluar. Aplikasi hanya mengirim ke proyek Radja Digital Creative. Izin Google dapat mencakup proyek lain yang bisa Anda akses.</p>
+        <p>Izin dapat dicabut di akun Google. Jika aplikasi OAuth masih dalam mode pengujian, izin mungkin perlu diperbarui setelah 7 hari.</p>
+        <form method=post action="/fcm-connect"><button>Hubungkan Google untuk FCM</button></form>
+        <p><a href="/#profile">Kembali ke Profil</a></p></html>""".replace('RESULT',msg),headers={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
     res=HTMLResponse("""<!doctype html><html lang=id><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
     <title>Performax Pro • FCM</title><style>body{font:17px/1.6 system-ui;color:#12394a;max-width:460px;margin:9vh auto;padding:22px}button{display:block;font:inherit;margin:24px 0;border:0;border-radius:12px;background:#006452;color:white;padding:12px 20px}input{max-width:100%}</style>
     <b>PERFORMAX PRO</b><h2>Aktifkan pengirim FCM</h2>
@@ -505,3 +518,56 @@ async def test_owner_push(request:Request):
         operations.send(c,uid,'owner_test','Uji notifikasi Performax Pro untuk Owner.',False,secrets.token_hex(16))
     notify()
     return {'queued':count}
+
+
+FCM_SCOPE='https://www.googleapis.com/auth/firebase.messaging'
+
+@app.post('/fcm-connect')
+def start_sender(request:Request):
+    require_owner(request)
+    target=Path(path).with_name('pro-sender.json')
+    if target.exists() or not target.with_name('web-firebase-client').is_file():
+        raise HTTPException(409)
+    state='fcm.'+secrets.token_urlsafe(32)
+    sid=request.cookies[cookie]
+    with db(True) as c:
+        c.execute('DELETE FROM challenges WHERE expires<=?',(now(),))
+        c.execute('INSERT INTO challenges VALUES(?,?)',(digest(sid+state),now()+600))
+    return RedirectResponse('https://accounts.google.com/o/oauth2/v2/auth?'+urlencode(dict(
+        client_id=client,redirect_uri=callback,response_type='code',scope='openid email '+FCM_SCOPE,
+        access_type='offline',prompt='consent',state=state,nonce=digest(state),
+        login_hint=os.environ['PRO_OWNER'].strip())),status_code=303)
+
+def finish_sender(request,state,code):
+    import json,tempfile
+    from push import validate_refresh
+    require_owner(request)
+    sid=request.cookies[cookie]
+    with db(True) as c:
+        valid=c.execute('DELETE FROM challenges WHERE state=? AND expires>?',(digest(sid+state),now())).rowcount
+        owner=auth(c,request,True)
+    target=Path(path).with_name('pro-sender.json')
+    if not valid or target.exists():
+        return RedirectResponse('/setup-fcm?result=expired')
+    fail=RedirectResponse('/setup-fcm?result=failed')
+    if not code:return fail
+    try:
+        r=httpx.post('https://oauth2.googleapis.com/token',data=dict(code=code,client_id=client,
+            client_secret=secret,redirect_uri=callback,grant_type='authorization_code'),timeout=8)
+        r.raise_for_status()
+        data=r.json()
+        email,sub=verified(data['id_token'],digest(state))
+        if email!=owner['email'] or sub!=owner['sub'] or FCM_SCOPE not in data['scope'].split():
+            return fail
+        refresh=data['refresh_token']
+        if not refresh or not validate_refresh(refresh,client,secret):return fail
+    except Exception:
+        return fail
+    require_owner(request)
+    with tempfile.NamedTemporaryFile(mode='w',dir=target.parent) as f:
+        json.dump({'type':'owner_oauth','refresh_token':refresh},f)
+        f.flush()
+        os.fsync(f.fileno())
+        try:os.link(f.name,target)
+        except FileExistsError:pass
+    return RedirectResponse('/setup-fcm')

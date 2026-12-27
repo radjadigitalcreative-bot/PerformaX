@@ -25,3 +25,28 @@ class OwnerPush(unittest.TestCase):
             assert not db.execute("select 1 from inbox join staff on staff.id=inbox.uid where kind='owner_test' and admin=0").fetchone()
             db.execute("delete from inbox where kind='owner_test'")
             db.execute("delete from devices where token='synthetic-owner'")
+
+ def test_google_sender(self):
+    from urllib.parse import urlparse,parse_qs
+    c=browser()
+    assert c.post('/fcm-connect').status_code==401
+    with api.db() as db:
+        sub=db.execute("select sub from staff where email='admin@gmail.com'").fetchone()[0] or 'owner'
+    signin(c,'admin@gmail.com',sub)
+    with tempfile.TemporaryDirectory() as folder,patch.object(api,'Path',lambda _:Path(folder)/'test.db'):
+        Path(folder,'web-firebase-client').write_text('test')
+        assert c.post('/fcm-connect',headers={'Origin':'https://bad.invalid'}).status_code==403
+        def start():
+            q=parse_qs(urlparse(c.post('/fcm-connect').headers['location']).query)
+            assert q['access_type']==['offline'] and api.FCM_SCOPE in q['scope'][0]
+            return {'code':'dummy','state':q['state'][0]}
+        with patch('api.httpx.post') as post,patch('api.verified') as v,patch('push.validate_refresh',return_value=True):
+            post.return_value.json.return_value=dict(id_token='test',scope=api.FCM_SCOPE,refresh_token='dummy')
+            v.return_value='wrong@example.org',sub
+            a=start()
+            assert 'failed' in c.get('/callback',params=a).headers['location']
+            v.return_value='admin@gmail.com',sub
+            assert 'expired' in c.get('/callback',params=a).headers['location']
+            assert c.get('/callback',params=start()).headers['location']=='/setup-fcm'
+            assert c.post('/fcm-connect').status_code==409
+            assert Path(folder,'pro-sender.json').stat().st_mode & 0o077==0
