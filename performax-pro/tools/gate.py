@@ -65,9 +65,9 @@ async def gate(request:Request):
 page="""<!doctype html><html lang=id><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Performax Pro · Impor</title>
 <style>body{background:#edf3fa;color:#112446;font:16px/1.55 system-ui;margin:6vh auto;padding:16px;max-width:440px}main{background:white;border-radius:24px;padding:24px;box-shadow:0 14px 48px #1232}b{color:#1458b5}input,button{display:block;margin:10px 0 22px;width:100%;font:inherit}button{padding:14px;background:#1458b5;border:0;border-radius:14px;color:white}button:disabled{opacity:.45}p{overflow-wrap:anywhere}</style>
 <main><b>PERFORMAX PRO</b><h2>Impor sekali pakai</h2>
-<label>1. OAuth Web · client_secret…json<input id=w type=file></label>
-<label>2. Firebase · google-services.json<input id=g type=file></label>
-<div id=login></div><button disabled id=send>Kirim kedua file</button><p role=status id=msg>Pilih kedua file, lalu masuk dengan akun pemilik RDC. Sesi berlaku 30 menit.</p></main>
+<label>1. OAuth Web · client_secret…json<input id=w type=file></label><p role=status id=statusw>Belum dipilih</p>
+<label>2. Firebase · google-services.json<input id=g type=file></label><p role=status id=statusg>Belum dipilih</p>
+<button id=retry>Periksa ulang kedua file</button><div id=login></div><button disabled id=send>Kirim kedua file</button><p role=status id=msg>Pilih kedua file, lalu masuk dengan akun pemilik RDC. Sesi berlaku 30 menit.</p></main>
 <script nonce="NONCE">
 const el=id=>document.getElementById(id),msg=el('msg'),btn=el('send')
 let w,g,t
@@ -91,22 +91,38 @@ function parseFile(s){
 }
 async function ready(e){
  let id=e.target.id,version=++seq[id],f=e.target.files[0],label=id==='w'?'File 1':'File 2'
+ let out=el('status'+id)
+ out.style.color='#a22620'
+ out.textContent=f?'Memeriksa…':'Belum dipilih'
+ msg.textContent='Periksa status di bawah setiap file.'
  delete parts[id]
  if(!f)return
- if(!f.size||f.size>64000){msg.textContent=label+' kosong atau melebihi 64 KB.';return}
+ if(!f.size||f.size>64000){out.textContent=label+' kosong atau melebihi 64 KB.';return}
  try{
-  let v=parseFile(await f.text())
+  let raw=await f.text()
+  if(raw.includes(String.fromCharCode(0)))raw=new TextDecoder(raw.charCodeAt(1)===0?'utf-16le':'utf-16be').decode(await f.arrayBuffer())
+  let v=parseFile(raw)
   if(version!==seq[id])return
   parts[id]=v
- }catch(err){msg.textContent=label+' — '+(err instanceof SyntaxError?'JSON tidak valid. Unduh ulang file asli.':err instanceof DOMException?'Gagal membaca file. Simpan di Download HP dan buka lewat Chrome.':err.message);return}
+  out.style.color='#08734e'
+  out.textContent=v.web?'✓ OAuth Web terbaca':'✓ Firebase Android terbaca'
+ }catch(err){if(version!==seq[id])return;out.textContent=label+' — '+(err instanceof SyntaxError?'JSON tidak valid. Unduh ulang file asli.':err instanceof DOMException?'Gagal membaca file. Simpan di Download HP dan buka lewat Chrome.':err.message);return}
  let all=Object.values(parts)
  w=all.find(v=>v.web);g=all.find(v=>v.project_info)
- if(!w||!g){msg.textContent=(w?'OAuth Web terbaca. Pilih google-services.json.':'Firebase terbaca. Pilih JSON OAuth Web.') ;return}
+ if(!w||!g){
+  if(all.length===2)msg.textContent=w?'Keduanya OAuth Web. Pilih google-services.json di kolom kedua.':'Keduanya Firebase. Pilih JSON OAuth Web di kolom pertama.'
+  return
+ }
  if(!window.google?.accounts?.id){msg.textContent='Login Google belum termuat. Buka di Chrome, muat ulang lalu pilih file lagi.';return}
+ el('retry').hidden=true
  el('w').disabled=el('g').disabled=true
  msg.textContent='Masuk dengan akun pemilik RDC. Jika tombol tidak muncul, buka di Chrome dan muat ulang.'
  google.accounts.id.initialize({client_id:w.web.client_id,nonce:'NONCE',callback:r=>{t=r.credential;btn.disabled=false;msg.textContent='Tekan Kirim untuk melanjutkan.'}})
  google.accounts.id.renderButton(el('login'),{theme:'outline',size:'large'})
+}
+el('retry').onclick=()=>{
+ delete parts.w;delete parts.g
+ for(let id of ['w','g'])ready({target:el(id)})
 }
 el('w').onchange=el('g').onchange=ready
 btn.onclick=async()=>{btn.disabled=true;msg.textContent='Mengirim…'
