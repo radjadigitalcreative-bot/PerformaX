@@ -71,6 +71,9 @@ def calculate(c,month,u,now):
                 ot=c.execute('SELECT minutes FROM overtime_minutes WHERE cid=?',(case['id'],)).fetchone()
                 if ot:
                     r['overtime']+=ot[0]
+        target=c.execute("select salary,goal from targets where uid=? and month=?",(uid,month)).fetchone()
+        if target and not c.execute("select 1 from cases where uid=? and created>=? and created<? and kind='salary' and state='posted'",args).fetchone():
+            r["salary"]=target["salary"]
         r['tasks']=c.execute("SELECT count(*) FROM jobs WHERE uid=? AND created>=? AND created<? AND state='done'",args).fetchone()[0]
         r.update(daily=r['attended']*rates['daily'],penalty=r['late']*rates['late'],performance=r['points']*rates['point'],
                  extra=r['overtime']*rates['extra']//60,payment=rates['payment'])
@@ -94,13 +97,14 @@ def install(app,db,auth,now):
         return True
 
     @app.get('/api/report/{month}')
-    def report(month:str,request:Request,fmt:str='json',uid:int=0):
+    def report(month:str,request:Request,fmt:str='json',uid:int=0,company:str=''):
         with db() as c:
             u=auth(c,request)
             if uid and not u['admin'] and uid!=u['id']:
                 raise HTTPException(403)
             c.execute('BEGIN')
             rows=calculate(c,month,u,now())
+            if company:rows=[x for x in rows if x['company']==company]
         if uid:
             rows=[x for x in rows if x['id']==uid]
         if fmt=='json':

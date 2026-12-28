@@ -54,6 +54,9 @@ async def daily(db,t,ai,notify):
             return
         body='Ringkasan WIB '+str(dt.date(1970,1,1)+dt.timedelta(days=day))+' • '+', '.join(
             label+' '+str(sum(r[k] for r in rows)) for k,label in [('staff','karyawan'),('present','sudah masuk'),('working','shift aktif'),('overdue','tugas terlambat'),('review','perlu ditinjau')])
+        body+='\n'+workload(c,t)
+        if any(r['review'] for r in rows):body+=' Tinjau hasil yang menunggu persetujuan.'
+        if any(r['overdue'] for r in rows):body+=' Periksa hambatan dan sepakati tenggat baru.'
     try:
         body+='\nSaran AI • '+await ai('Saran singkat untuk tim tanpa penilaian individu. '+body)
     except HTTPException:
@@ -112,3 +115,23 @@ def install(app,db,auth,notify,now,ai):
             return {k:x[k] for k in ('title','steps','hours','urgent')}
         except (ValueError,KeyError,TypeError):
             raise HTTPException(502,'Periksa draf secara manual')
+
+def workload(c,t,company=''):
+    """Local nearest-neighbour estimate for aggregate new tasks, never individual scoring."""
+    day=(t+25200)//86400
+    start=(day-84)*86400-25200
+    counts={r[0]:r[1] for r in c.execute("""select (j.created+25200)/86400,count(*) from jobs j
+        left join units u on j.uid=u.uid where j.created>=? and j.created<?
+        and (?='' or coalesce(u.company,'—')=?) group by 1""",(start,day*86400-25200,company,company))}
+    total=sum(counts.get(d,0) for d in range(day-7,day))
+    previous=sum(counts.get(d,0) for d in range(day-14,day-7))
+    note=f'Tugas baru dalam 7 hari penuh: {total}. Pekan sebelumnya: {previous}.'
+    if len(counts)<14 or day-min(counts)<28:
+        return note+' Data belum cukup untuk proyeksi.'
+    # Seven-day blocks, matching preceding weekly totals and daily patterns.
+    def distance(d):
+        return sum((counts.get(day-i,0)-counts.get(d-i,0))**2 for i in range(1,8))
+    samples=sorted(range(day-7,min(counts)+6,-7),key=distance)[:3]
+    if len(samples)<3:return note
+    estimate=round(sum(sum(counts.get(d+i,0) for i in range(7)) for d in samples)/len(samples))
+    return note+f' Perkiraan 7 hari ke depan: {estimate} tugas baru berdasarkan 3 pekan serupa.'

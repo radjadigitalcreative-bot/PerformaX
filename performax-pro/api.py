@@ -179,7 +179,7 @@ def me(request:Request):
     with db() as c:
         u=auth(c,request)
         s=c.execute('SELECT id,start,EXISTS(SELECT 1 FROM opted WHERE sid=shifts.id) AS trail FROM shifts WHERE uid=? AND finish IS NULL',(u['id'],)).fetchone()
-        return dict(owner=bool(u['admin'] and u['email']==os.environ['PRO_OWNER'].strip().lower()),account=digest('offline:'+str(u['id'])+u['email']),name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
+        return dict(id=u['id'],photo=bool(c.execute('select 1 from portraits where uid=?',(u['id'],)).fetchone()),owner=bool(u['admin'] and u['email']==os.environ['PRO_OWNER'].strip().lower()),account=digest('offline:'+str(u['id'])+u['email']),name=u['name'],admin=u['admin'],email=u['email'],shift=dict(s) if s else None)
 
 @app.post('/api/logout')
 async def logout(request:Request):
@@ -219,6 +219,7 @@ async def revoke(uid:int,request:Request):
     return True
 
 class Fix(BaseModel):
+    battery:int|None=Field(default=None,ge=0,le=100)
     mock:bool=False
     lat:float=Field(ge=-90,le=90)
     lon:float=Field(ge=-180,le=180)
@@ -291,18 +292,19 @@ async def position(sid:int, request:Request, fix:Fix|None=None):
             raise HTTPException(409)
         if fix and request.query_params.get("stop")!="1":
             tracking.record(c,u,sid,fix,now())
+            c.execute("insert or replace into charge values(?,?)",(sid,fix.battery))
     notify()
     return True
 
 @app.get('/api/team')
-def team(request:Request):
+def team(request:Request,company:str=""):
     require_owner(request)
     with db() as c:
         auth(c,request,True)
-        return [dict(r) for r in c.execute("""SELECT staff.id,name,email,start,lat,lon,accuracy,observed,
+        return [dict(r) for r in c.execute("""SELECT staff.id,name,email,start,lat,lon,accuracy,observed,(select level from charge where sid=shifts.id) battery,exists(select 1 from portraits where uid=staff.id) photo,(select company from units where uid=staff.id) company,exists(select 1 from plans p join leave_plan l on l.pid=p.id join cases a on a.id=l.cid where p.uid=staff.id and a.state='approved' and (p.begin+25200)/86400=(unixepoch()+25200)/86400 and not exists(select 1 from shifts h where h.uid=staff.id and (h.start+25200)/86400=(unixepoch()+25200)/86400)) onleave,
           CASE WHEN status='live' AND observed<? THEN 'stale' ELSE coalesce(status,'off') END status
           FROM staff LEFT JOIN shifts ON staff.id=uid AND finish IS NULL
-          WHERE active=1 AND admin=0 ORDER BY name""",(now()-60,))]
+          WHERE active=1 AND admin=0 AND (?='' or coalesce(company,'—')=?) ORDER BY name""",(now()-60,company,company))]
 
 @app.get('/api/events')
 async def events(request:Request):
@@ -338,11 +340,11 @@ def styles():
     return FileResponse(Path(os.environ.get('PRO_LEAFLET','/usr/share/javascript/leaflet')) / 'leaflet.css')
 
 @app.get('/api/history')
-def history(request:Request):
+def history(request:Request,company:str=""):
     with db() as c:
         u=auth(c,request)
         return [dict(r) for r in c.execute("""SELECT name,start,finish FROM shifts JOIN staff ON uid=staff.id
-            WHERE uid=? OR ?=1 ORDER BY shifts.id DESC LIMIT 100""",(u['id'],u['admin']))]
+            WHERE uid=? OR (?=1 AND (?='' OR coalesce((select company from units where units.uid=staff.id),'—')=?)) ORDER BY shifts.id DESC LIMIT 100""",(u['id'],u['admin'],company,company))]
 
 import operations
 operations.install(app,db,auth,notify,now,digest,cookie)
@@ -738,3 +740,6 @@ async def save_maps(request:Request):
             json.dump(cfg,out)
         os.replace(out.name,target)
     return RedirectResponse('/setup-maps',status_code=303)
+
+import workforce
+workforce.install(app,db,auth,require_owner,now,notify)

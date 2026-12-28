@@ -197,7 +197,7 @@ def install(app,db,auth,notify,now,digest,cookie):
     app.router.lifespan_context=lifespan
 
     @app.get('/api/work')
-    def work(request:Request):
+    def work(request:Request,company:str=""):
         with db() as c:
             u=auth(c,request)
             out={}
@@ -206,7 +206,13 @@ def install(app,db,auth,notify,now,digest,cookie):
             for table in ['jobs','plans','cases','inbox']:
                 scope='uid=?' if table=='inbox' or not u['admin'] else '1=?'
                 arg=u['id'] if scope=='uid=?' else 1
+                if company and u['admin'] and table!='inbox':
+                    scope="uid in (select s.id from staff s left join units n on n.uid=s.id where s.active and coalesce(n.company,'—')=?)"
+                    arg=company
                 out[table]=[dict(r) for r in c.execute('SELECT * FROM '+table+' WHERE '+scope+' ORDER BY id DESC LIMIT 100',(arg,))]
+            if "jobs" in out:
+                for jobrow in out["jobs"]:
+                    jobrow["steps"],jobrow["completed"]=c.execute("select count(*),coalesce(sum(done),0) from steps where jid=?",(jobrow["id"],)).fetchone()
             import presence
             out["reviews"]=[dict(uid=k,sid=v["sid"],gesture=v["gesture"],key=v["key"]) for k,v in list(presence.pending.items()) if u["admin"] and "clip" in v and v["until"]>now()]
             out['loans']=[]
@@ -224,6 +230,17 @@ def install(app,db,auth,notify,now,digest,cookie):
                 out['zones']=[z for z in out['zones'] if any(p['branch']==z for p in out['plans'])]
             if u['admin']:
                 out["overview"]=manager.dashboard(c,now())
+                out["companies"]=[r[0] for r in c.execute("select distinct coalesce(company,'—') from staff left join units on uid=id where active and not admin order by 1")]
+                if company:
+                    v=out["overview"]
+                    v["branches"]=[x for x in v["branches"] if x["company"]==("Belum diatur" if company=="—" else company)]
+                    present=sum(x["present"] for x in v["branches"])
+                    total=sum(x["staff"] for x in v["branches"])
+                    day=(now()+25200)//86400
+                    leave=c.execute("""select count(distinct p.uid) from plans p join leave_plan l on l.pid=p.id join cases a on a.id=l.cid
+                      join staff s on s.id=p.uid left join units n on n.uid=p.uid where s.active and not s.admin and coalesce(n.company,'—')=?
+                      and (p.begin+25200)/86400=? and a.state='approved' and not exists(select 1 from shifts h where h.uid=p.uid and (h.start+25200)/86400=?)""",(company,day,day)).fetchone()[0]
+                    v["attendance"]=dict(present=present,leave=leave,missing=max(0,total-present-leave))
                 out['sites']=[dict(r) for r in c.execute('SELECT * FROM sites')]
                 out['recurring']=[dict(r) for r in c.execute('SELECT * FROM recurring')]
                 out['rules']=[dict(r) for r in c.execute('SELECT * FROM rules')]
