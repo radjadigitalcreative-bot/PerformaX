@@ -162,15 +162,19 @@ public class Main extends Activity {
    card.state.setText("Kehadiran tim");card.clock.setVisibility(View.GONE);
    JSONObject stats=w.optJSONObject("overview").optJSONObject("attendance");
    int leave=stats==null?0:stats.optInt("leave");
-   card.detail.setTextSize(16);card.detail.setText(here+" hadir    "+leave+" izin    "+Math.max(0,total-here-leave)+" belum");
+   card.detail.setTextSize(17);card.detail.setText(total+" karyawan\n"+here+" hadir    "+leave+" izin    "+Math.max(0,total-here-leave)+" belum");
   }
   if(owner&&(home||tab.equals("Peta"))){
-   label("Peta tim",21);buildMap();
+
    if(home){
     LinearLayout quick=new LinearLayout(this);page.addView(quick);
-    for(String t:new String[]{"Tugas","Jadwal","Pesan","Lainnya"})tile(quick,t,false,()->select(t));
+    tile(quick,"Karyawan",false,()->open("hub","employees"));
+    tile(quick,"Buat tugas",false,()->open("jobs","job"));
+    tile(quick,"Jadwal",false,()->select("Jadwal"));
+    tile(quick,"Lainnya",false,()->select("Tim"));
+    menu("Semua perusahaan • Filter dan rekap","hub","scopePanel");
    }
-   label("Perlu perhatian",20);
+   if(home)label("Perlu perhatian",20);
    JSONObject counts=w.optJSONObject("overview").optJSONObject("attendance");
    int pendingJobs=0;
    JSONArray list=w.optJSONArray("jobs");
@@ -180,8 +184,11 @@ public class Main extends Activity {
    }
    if(counts!=null)label(counts.optInt("missing")+" karyawan belum absen",15);
    label(pendingJobs+" tugas mendesak",15).setTextColor(pendingJobs>0?0xffbe352e:PINE);
+   label("Peta tim",21);buildMap();
   }
   if(tab.equals("Profil")){
+   button(Pro.prefs.getBoolean("night",false)?"Tema terang":"Tema gelap",()->{Pro.prefs.edit().putBoolean("night",!Pro.prefs.getBoolean("night",false)).apply();recreate();});
+   menu("Kalender, KPI dan dokumen","hub","hub");
    label(u.optString("name"),21);label(u.optString("email"),15);
    button("Semua menu",()->select("Lainnya"));
    if(!owner){menu("Kinerja dan absensi","performance","period");menu("Slip gaji saya","pay","period");}
@@ -278,7 +285,7 @@ public class Main extends Activity {
   JSONArray mail=w.optJSONArray("inbox");
   for(int i=0;i<Math.min(20,mail.length());i++){
    JSONObject m=mail.optJSONObject(i);
-   TextView msg=label(m.optString("body"),15);msg.setBackground(shape(this,m.optInt("seen")==0?MINT:Color.WHITE,16));
+   TextView msg=label(m.optString("body"),15);msg.setBackground(shape(this,m.optInt("seen")==0?MINT:Emerald.SURFACE,16));
    msg.setPadding(d(16),d(14),d(16),d(14));((LinearLayout.LayoutParams)msg.getLayoutParams()).topMargin=d(9);
    if(m.optInt("seen")==0)button("Tandai dibaca",()->post("read/"+m.optInt("id"),new JSONObject()));
   }
@@ -312,6 +319,9 @@ public class Main extends Activity {
   b.setOnClickListener(v->open(route,focus));page.addView(b);
  }
  void directory(boolean owner){
+  menu(owner?"Manajemen karyawan dan perusahaan":"Profil kerja, target dan dokumen","hub","hub");
+  menu("Kalender dan jadwal berulang","hub","calendar");
+  menu("Koreksi absensi","hub","corrections");
   label("Pekerjaan",20);
   menu(owner?"Buat dan kelola tugas":"Tugas, checklist dan bukti","jobs",owner?"job":"jobs");
   menu("Pesan dan diskusi","mail","people");
@@ -348,13 +358,13 @@ public class Main extends Activity {
  }
  void say(String s){runOnUiThread(()->{if(isDestroyed())return;info.setOnClickListener(null);info.setVisibility(View.VISIBLE);info.setText(s);if(root.getScrollY()>d(140))Toast.makeText(this,s,Toast.LENGTH_LONG).show();});}
  protected void onCreate(Bundle b){
-  super.onCreate(b);root=new ScrollView(this);root.setBackgroundColor(CREAM);root.setFillViewport(true);page=new LinearLayout(this);page.setOrientation(1);
-  LinearLayout shell=new LinearLayout(this);shell.setOrientation(1);shell.setBackgroundColor(Color.WHITE);
+  super.onCreate(b);boolean night=Pro.prefs.getBoolean("night",false);Emerald.theme(night);root=new ScrollView(this);root.setBackgroundColor(CREAM);root.setFillViewport(true);page=new LinearLayout(this);page.setOrientation(1);
+  LinearLayout shell=new LinearLayout(this);shell.setOrientation(1);shell.setBackgroundColor(Emerald.SURFACE);
   shell.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;});
-  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-  getWindow().setStatusBarColor(Color.WHITE);getWindow().setNavigationBarColor(Color.WHITE);
+  getWindow().getDecorView().setSystemUiVisibility(night?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+  getWindow().setStatusBarColor(Emerald.SURFACE);getWindow().setNavigationBarColor(Emerald.SURFACE);
   page.setPadding(d(17),d(6),d(17),d(24));root.addView(page);shell.addView(root,new LinearLayout.LayoutParams(-1,0,1));
-  nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);nav.setElevation(d(8));nav.setBackgroundColor(Color.WHITE);
+  nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER_VERTICAL);nav.setElevation(d(8));nav.setBackgroundColor(Emerald.SURFACE);
   shell.addView(nav);setContentView(shell);
   TextView brand=label("Performax Pro",21);brand.setCompoundDrawablesWithIntrinsicBounds(R.drawable.performax,0,0,0);brand.setCompoundDrawablePadding(d(7));
   brand.setTextColor(PINE);
@@ -362,7 +372,7 @@ public class Main extends Activity {
   if(Pro.prefs.contains("token"))brand.setContentDescription("Performax Pro, buka pesan");
   brand.setOnClickListener(v->{if(user!=null)select("Pesan");});
   greeting=label("",24);greeting.setPadding(0,d(5),0,0);
-  date=label("",14);date.setTextColor(0xff516457);date.setPadding(0,d(3),0,d(15));
+  date=label("",14);date.setTextColor(night?INK:0xff516457);date.setPadding(0,d(3),0,d(15));
   card=new Emerald.Card(this);page.addView(card);
   info=label("Memuat ruang kerja…",15);info.setTextColor(PINE);
   if(!Pro.base.startsWith("https://")){say("Build belum dikonfigurasi untuk server HTTPS.");return;}
@@ -387,7 +397,7 @@ public class Main extends Activity {
   
   label("Lokasi kerja",21);menu("Riwayat lokasi dan verifikasi wajah","attendance","worker");
   label("Mulai shift sebelum berbagi. Saat berbagi, pemilik melihat titik dan waktu terakhir. Jika lokasi dimatikan saat layanan berjalan, pemilik menerima peringatan. Jika riwayat disetujui di portal, titik offline ditampung di memori selama shift, maksimal satu jam. Hentikan berbagi kapan saja.",16);
-  button("Bagikan lokasi shift",()->{
+  button("Bagikan lokasi dan baterai saat shift",()->{
    if(checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION")!=0){
     requestPermissions(new String[]{"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"},2);return;
    }
@@ -476,9 +486,9 @@ public class Main extends Activity {
    case "Beranda" -> R.drawable.ic_home;
    case "Pesan" -> R.drawable.ic_mail;
    case "Absen" -> R.drawable.ic_attendance;
-   case "Tugas" -> R.drawable.ic_jobs;
+   case "Tugas","Buat tugas" -> R.drawable.ic_jobs;
    case "Kinerja" -> R.drawable.ic_performance;
-   case "Profil","Tim" -> R.drawable.ic_profile;
+   case "Profil","Tim","Karyawan" -> R.drawable.ic_profile;
    case "Peta" -> R.drawable.ic_pin;
    case "Jadwal" -> R.drawable.ic_plans;
    case "Riwayat" -> R.drawable.ic_clock;
@@ -492,9 +502,10 @@ public class Main extends Activity {
    android.graphics.drawable.LayerDrawable circle=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{shape(this,PINE,32),pic});
    circle.setLayerInset(1,d(10),d(10),d(10),d(10));circle.setBounds(0,0,d(54),d(54));pic=circle;
   }
+  if(!finger)pic.setTint(row==nav&&!tab.equals(title)?INK:PINE);
   v.setCompoundDrawables(null,pic,null,null);
   v.setPadding(0,d(9),0,d(9));v.setSelected(row==nav&&tab.equals(title));v.setMinHeight(d(64));
-  if(row!=nav||tab.equals(title))v.setBackground(shape(this,row==nav?MINT:Color.WHITE,15));
+  if(row!=nav||tab.equals(title))v.setBackground(shape(this,MINT,15));
   v.setOnClickListener(e->job.run());
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(d(3),d(row==nav?1:14),d(3),d(4));row.addView(v,lp);
  }
@@ -517,7 +528,7 @@ public class Main extends Activity {
   if(!user.optBoolean("owner"))return;
   if(BuildConfig.HAS_NATIVE_MAP&&!backupMap&&com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)==0){
    nativeMap=new OwnerMap(this);
-   page.addView(nativeMap,new LinearLayout.LayoutParams(-1,d(tab.equals("Peta")?505:390)));
+   page.addView(nativeMap,new LinearLayout.LayoutParams(-1,d(tab.equals("Peta")?505:245)));
    nativeMap.start();
    button("Gunakan peta standar",this::useBackup);
    menu("Status GPS dan riwayat rute","team","map");

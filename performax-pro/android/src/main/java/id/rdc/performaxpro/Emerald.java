@@ -7,14 +7,19 @@ import android.widget.*;
 import java.util.*;
 
 final class Emerald {
- static final int INK=0xff102c32, PINE=0xff006555, MINT=0xffe0f6ee, CREAM=0xfff3f7f7;
+ static int SURFACE=Color.WHITE;
+ static int INK=0xff102c32, PINE=0xff006555, MINT=0xffe0f6ee, CREAM=0xfff3f7f7;
+ static void theme(boolean night){
+  INK=night?0xffe2f6ee:0xff102c32;PINE=night?0xff49c9a4:0xff006555;
+  MINT=night?0xff193e38:0xffe0f6ee;CREAM=night?0xff0c1d21:0xfff6f9f8;SURFACE=night?0xff142b30:Color.WHITE;
+ }
  static int dp(Context c,int n){return Math.round(c.getResources().getDisplayMetrics().density*n);}
  static GradientDrawable shape(Context c,int color,int radius){
   GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(c,radius));return d;
  }
  static void row(Button b,int icon){
   Context c=b.getContext();
-  GradientDrawable surface=shape(c,Color.WHITE,15);
+  GradientDrawable surface=shape(c,SURFACE,15);
   surface.setStroke(dp(c,1),0xffdce8e6);
   b.setBackgroundTintList(null);
   b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3379c8ad),surface,null));
@@ -30,7 +35,7 @@ final class Emerald {
   b.setBackgroundTintList(null);
   b.setBackground(new android.graphics.drawable.RippleDrawable(
      android.content.res.ColorStateList.valueOf(0x4079c8ad),shape(b.getContext(),alt?MINT:PINE,15),null));
-  b.setAllCaps(false);b.setTextColor(alt?PINE:Color.WHITE);b.setTypeface(Typeface.DEFAULT_BOLD);
+  b.setAllCaps(false);b.setTextColor(alt?PINE:(SURFACE==Color.WHITE?Color.WHITE:CREAM));b.setTypeface(Typeface.DEFAULT_BOLD);
   b.setTextSize(15);b.setPadding(dp(b.getContext(),12),dp(b.getContext(),12),dp(b.getContext(),12),dp(b.getContext(),12));b.setMinHeight(dp(b.getContext(),52));b.setElevation(0);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(b.getContext(),10);b.setLayoutParams(lp);
  }

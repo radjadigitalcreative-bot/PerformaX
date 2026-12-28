@@ -24,6 +24,7 @@ public final class Workspace extends Activity {
  private static final String COOKIE="__Host-pro=";
  static final Map<String,String> routes=new HashMap<>();
  static {
+  routes.put("hub","Pusat tim");
   routes.put("jobs","Tugas & bukti");
   routes.put("mail","Pesan tim");
   routes.put("performance","Kinerja");
@@ -104,9 +105,9 @@ public final class Workspace extends Activity {
   if(code==41&&camera!=null){if(g.length>0&&g[0]==0)camera.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});else camera.deny();camera=null;}
  }
  void save(Uri u){
-  if(!own(u)||u.getPath()==null||!u.getPath().matches("/api/(report/[0-9]{4}-[0-9]{2}|proof/[0-9]+)"))return;
+  if(!own(u)||u.getPath()==null||!u.getPath().matches("/api/(report/[0-9]{4}-[0-9]{2}|vault/[0-9]+|proof/[0-9]+)"))return;
   String fmt=u.getQueryParameter("fmt");
-  String ext="pdf".equals(fmt)?"pdf":"xlsx".equals(fmt)?"xlsx":"bin";
+  String ext=u.getPath().startsWith("/api/vault/")?"pdf":"pdf".equals(fmt)?"pdf":"xlsx".equals(fmt)?"xlsx":"bin";
   String mime=ext.equals("pdf")?"application/pdf":ext.equals("xlsx")?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"application/octet-stream";
   download=u.toString();
   try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE,"Performax-"+u.getLastPathSegment()+"."+ext),32);}

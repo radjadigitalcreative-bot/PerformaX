@@ -37,7 +37,7 @@ final class OwnerMap extends LinearLayout {
    g.setOnMapLoadedCallback(()->loaded=true);
    poll();
   });
-  handler.postDelayed(()->{if(active()&&!loaded)host.useBackup();},14000);
+  handler.postDelayed(()->{if(active()&&!loaded)host.useBackup();},22000);
  }
  void poll(){
   if(!active())return;
@@ -64,7 +64,7 @@ final class OwnerMap extends LinearLayout {
    boolean fresh="live".equals(x.optString("status"));if(fresh)live++;
    Marker m=pins.get(id);
    if(m==null){m=google.addMarker(new MarkerOptions().position(point));if(m==null)continue;pins.put(id,m);}
-   m.setPosition(point);m.setTitle(x.optString("name"));
+   m.setPosition(point);m.setTitle(x.optString("name"));m.setSnippet((fresh?"Aktif":"Terakhir")+" · "+new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(x.optLong("observed")*1000))+(x.isNull("battery")?"":" · Baterai "+x.optInt("battery")+"%"));
    m.setSnippet((fresh?"Terkini":"Terakhir")+" · "+host.fmt("dd MMM HH:mm:ss",x.optLong("observed"))+" WIB");
    m.setIcon(BitmapDescriptorFactory.defaultMarker(fresh?145:25));
   }

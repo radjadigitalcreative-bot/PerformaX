@@ -72,6 +72,7 @@ public class Tracker extends Service implements LocationListener {
     boolean mock=Build.VERSION.SDK_INT>=31?p.isMock():p.isFromMockProvider();
     JSONObject fix=new JSONObject().put("lat",p.getLatitude()).put("lon",p.getLongitude())
       .put("accuracy",p.getAccuracy()).put("observed",p.getTime()/1000.0).put("mock",mock);
+    int level=getSystemService(android.os.BatteryManager.class).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);if(level>=0&&level<=100)fix.put("battery",level);
     try{Pro.call("/api/position/"+sid,fix);}
     catch(java.io.IOException e){
      if(history&&!mock&&!closed&&t-lastSaved>=30000){
