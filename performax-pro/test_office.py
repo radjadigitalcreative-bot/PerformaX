@@ -111,3 +111,21 @@ class Rollout(unittest.TestCase):
         self.assertNotIn('audit',data)
         self.assertEqual([x['id'] for x in data['pay']],[self.uid])
         self.assertEqual(self.a.post('/api/supervisor-config',json={}).status_code,403)
+    def test_zai(self):
+        import httpx,pathlib
+        path=pathlib.Path(api.path).with_suffix('.json')
+        payload=dict(provider='zai',model='glm-5.3-flash',key='demo.test.sample')
+        with patch.dict('os.environ',{'PRO_OWNER':'admin@gmail.com'},clear=True),patch.object(office,'ai_path',return_value=path),patch('httpx.AsyncClient.post') as send:
+            send.return_value=httpx.Response(401)
+            self.assertEqual(self.o.post('/api/supervisor-config',json=payload).status_code,422)
+            self.assertFalse(path.exists())
+            send.return_value=httpx.Response(200,json={'choices':[{'message':{'content':'Siap'}}]},request=httpx.Request('POST',office.ZAI))
+            self.assertEqual(self.o.post('/api/supervisor-config',json=payload).status_code,200)
+            self.assertEqual(path.stat().st_mode&0o777,0o600)
+            self.assertEqual(office.ai_config()[0],office.ZAI)
+            self.assertEqual(self.o.post('/api/draft',json={'targets':[self.uid],'body':'Satu tugas tersisa'}).json(),'Siap')
+            self.assertEqual(send.call_args.args[0],office.ZAI)
+            self.assertNotIn(payload['key'],self.o.get('/api/office/2026-12').text)
+            send.return_value=httpx.Response(200,json={'choices':[{'message':{'content':''}}]})
+            self.assertNotEqual(self.o.post('/api/supervisor-config',json=dict(payload,key='other.test.sample')).status_code,200)
+            self.assertEqual(office.ai_config()[1],payload['key'])

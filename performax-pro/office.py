@@ -279,7 +279,9 @@ def install(app,db,auth,require_owner,now,notify,finish):
                     left join units n on n.uid=j.uid where j.state!='done' and (?='' or coalesce(n.company,'—')=?) order by j.due""",(co,co))]
                 result['branches']=[r for r in manager.dashboard(c,t)['branches'] if not co or r['company']==co]
                 result['audit']=[dict(x) for x in c.execute('select uid,event,created from activity order by id desc limit 80')]
-                result['ai']=bool(ai_config()[1])
+                url,key,model=ai_config()
+                result['ai']=bool(key)
+                result['aiModel']=model if key else ''
                 result['trendNote']=manager.workload(c,t,co)
                 result['pending']=sum(c.execute(f"select count(*) from {tab} a left join units n on n.uid=a.uid where a.state='pending' and (?='' or coalesce(n.company,'—')=?)",(co,co)).fetchone()[0] for tab in ['cases','corrections'])
                 result['late']=c.execute("""select count(distinct p.uid) from plans p left join units n on n.uid=p.uid where
@@ -298,16 +300,23 @@ def install(app,db,auth,require_owner,now,notify,finish):
             return True
         key=d.get('key','').strip()
         model=d.get('model','').strip()
-        if not re.fullmatch('[a-zA-Z0-9._-]{12,250}',key) or not re.fullmatch('gemini-[a-zA-Z0-9._-]{1,80}',model):
-            raise HTTPException(422,'Periksa kunci dan nama model Gemini.')
+        provider=d.get('provider','gemini')
+        if provider not in ('zai','gemini') or not re.fullmatch('[a-zA-Z0-9._-]{12,250}',key) or not re.fullmatch(('glm-' if provider=='zai' else 'gemini-')+'[a-zA-Z0-9._-]{1,80}',model):
+            raise HTTPException(422,'Periksa kunci dan nama model sesuai penyedia.')
         try:
-            async with httpx.AsyncClient(timeout=12) as h:
-                r=await h.get('https://generativelanguage.googleapis.com/v1beta/models/'+model,headers={'x-goog-api-key':key})
-                if r.status_code!=200 or 'generateContent' not in r.json().get('supportedGenerationMethods',[]):raise HTTPException(422,'Akses ke model tidak dapat diverifikasi.')
-        except httpx.HTTPError:raise HTTPException(503,'Layanan AI belum terhubung.')
+            async with httpx.AsyncClient(timeout=20) as h:
+                if provider=='zai':
+                    r=await h.post(ZAI,headers={'Authorization':'Bearer '+key},json={'model':model,'thinking':{'type':'disabled'},'max_tokens':32,'messages':[{'role':'user','content':'Balas singkat: siap.'}]})
+                    if r.status_code in (401,403):raise HTTPException(422,'Akses Z.ai ditolak. Periksa izin kunci API.')
+                    if r.status_code==429:raise HTTPException(429,'Periksa kuota atau batas permintaan Z.ai.')
+                    if r.status_code!=200 or not answer(r):raise HTTPException(422,'Model Z.ai belum merespons. Periksa model dan akses API.')
+                else:
+                    r=await h.get('https://generativelanguage.googleapis.com/v1beta/models/'+model,headers={'x-goog-api-key':key})
+                    if r.status_code!=200 or 'generateContent' not in r.json().get('supportedGenerationMethods',[]):raise HTTPException(422,'Akses ke model tidak dapat diverifikasi.')
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,IndexError):raise HTTPException(503,'Layanan AI belum terhubung.')
         require_owner(request)
         with tempfile.NamedTemporaryFile(dir=target.parent,mode='w',delete=False) as f:
-            json.dump(dict(key=key,model=model),f)
+            json.dump(dict(key=key,model=model,provider=provider),f)
         os.replace(f.name,target)
         return True
 
@@ -318,10 +327,17 @@ def ai_path():
     import os,pathlib
     return pathlib.Path(os.environ['PRO_DB']).with_name('pro-supervisor.json')
 
+ZAI='https://api.z.ai/api/paas/v4/chat/completions'
+def answer(r):
+    value=r.json()['choices'][0]['message']['content']
+    if not isinstance(value,str) or not value.strip():raise ValueError('Empty answer')
+    return value.strip()[:900]
+
 def ai_config():
     import os
     try:
         data=json.loads(ai_path().read_text())
+        if data.get('provider')=='zai':return ZAI,data['key'],data['model']
         return 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',data['key'],data['model']
     except (OSError,ValueError,KeyError):
         return tuple(os.getenv('PRO_AI_'+k,'') for k in ('URL','KEY','MODEL'))
