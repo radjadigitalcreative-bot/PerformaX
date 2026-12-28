@@ -23,7 +23,8 @@ def dashboard(c,t):
       AND NOT EXISTS(SELECT 1 FROM shifts WHERE uid=p.uid AND start>=? AND start<?)""",
       (start,start+86400,start,start+86400)).fetchone()[0]
     present=sum(r['present'] for r in rows)
-    counts=dict(present=present,leave=leave,missing=max(0,sum(r['staff'] for r in rows)-present-leave))
+    import control
+    counts=dict(present=present,leave=leave,**control.counts(c,t))
     return dict(attendance=counts,branches=rows,monitors=[dict(r) for r in c.execute("""select sources.app,p.last,p.stale,
       (select count(*) from incidents where app=sources.app and created>=?) incidents
       from sources left join pulses p on sources.app=p.app""",(start,))])
@@ -96,10 +97,12 @@ def install(app,db,auth,notify,now,ai):
                 raise HTTPException(422,'Waktu di luar rentang tujuh hari')
             stamp=dt.datetime.fromtimestamp(data.observed,dt.timezone(dt.timedelta(hours=7))).strftime('%d/%m/%Y %H:%M')
             desc={'start':'Koreksi masuk','stop':'Koreksi pulang','report':'Laporan'}[data.kind]
-            body=desc+' offline '+stamp+' WIB (waktu perangkat, belum diverifikasi) '+data.body
+            body=desc+(' • persetujuan mencatat absensi resmi • ' if data.kind!='report' else '')+' offline '+stamp+' WIB (waktu perangkat, belum diverifikasi) '+data.body
             c.execute('insert into receipts_offline values(?,?)',(uid,data.ref))
             c.execute("insert into cases(uid,kind,body,amount,created,state) values(?,?,?,0,?,'pending')",
                 (uid,'report' if data.kind=='report' else 'appeal',body,t))
+            if data.kind!='report':
+                c.execute('insert into offline11 values(last_insert_rowid(),?,?)',(data.kind,data.observed))
             send(c,owner(c),'hr','Periksa pengajuan offline dari '+u['name'])
         notify()
         return True

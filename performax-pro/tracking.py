@@ -31,7 +31,8 @@ def record(c,u,sid,fix,t,live=True):
     if not live:
         return
     import office
-    p=office.window(c,u['id'],t)
+    start=c.execute('select start from shifts where id=? and uid=?',(sid,u['id'])).fetchone()
+    p=office.window(c,u['id'],start[0]) if start else None
     site=office.site_for(c,u['id'],p['branch']) if p else None
     if not site:
         return

@@ -139,7 +139,7 @@ def tick(c,t):
       WHERE active=1 AND begin<=? AND end>? AND NOT EXISTS
       (SELECT 1 FROM leave_plan l JOIN cases a ON l.cid=a.id WHERE l.pid=p.id AND a.state='approved')
       AND NOT EXISTS
-      (SELECT 1 FROM shifts x WHERE x.uid=p.uid AND x.start<p.end AND (x.finish IS NULL OR x.finish>p.begin))""",(t,t)):
+      (SELECT 1 FROM shifts x WHERE x.uid=p.uid AND x.start>=p.begin-3600 AND x.start<p.end AND (x.finish IS NULL OR x.finish>p.begin))""",(t,t)):
         remind(c,'absent',r,r['id'],t-r['begin'])
     for r in c.execute("""SELECT j.*,name FROM jobs j JOIN staff s ON s.id=j.uid
       WHERE active=1 AND urgent=1 AND state IN ('open','doing')"""):
@@ -168,6 +168,7 @@ def install(app,db,auth,notify,now,digest,cookie):
             notify(u[0])
 
     async def timer():
+        next_summary=0
         while True:
             try:
                 with change() as c:
@@ -175,9 +176,14 @@ def install(app,db,auth,notify,now,digest,cookie):
                     c.execute('DELETE FROM links WHERE expires<=?',(now(),))
                     c.execute('DELETE FROM devices WHERE session NOT IN (SELECT token FROM sessions WHERE expires>?)',(now(),))
                 await manager.daily(db,now(),summarize,notify)
+                import control
+                if now()>=next_summary:
+                    next_summary=now()+300
+                    await control.periodic(db,now(),summarize,notify)
                 if os.getenv('PRO_FCM_PROJECT') and os.path.isfile(os.getenv('GOOGLE_APPLICATION_CREDENTIALS','')):
                     from push import dispatch
-                    await asyncio.to_thread(dispatch,db)
+                    try:await asyncio.to_thread(dispatch,db)
+                    except Exception:control.health(db,'FCM',False)
             except Exception:
                 logging.exception('Reminder worker')
             await asyncio.sleep(15)
@@ -239,7 +245,9 @@ def install(app,db,auth,notify,now,digest,cookie):
                     leave=c.execute("""select count(distinct p.uid) from plans p join leave_plan l on l.pid=p.id join cases a on a.id=l.cid
                       join staff s on s.id=p.uid left join units n on n.uid=p.uid where s.active and not s.admin and coalesce(n.company,'—')=?
                       and (p.begin+25200)/86400=? and a.state='approved' and not exists(select 1 from shifts h where h.uid=p.uid and (h.start+25200)/86400=?)""",(company,day,day)).fetchone()[0]
-                    v["attendance"]=dict(present=present,leave=leave,missing=max(0,total-present-leave))
+                    v["attendance"]=dict(present=present,leave=leave)
+                    import control
+                    v['attendance'].update(control.counts(c,now(),company))
                 out['sites']=office.sites(c,company)
                 out['recurring']=[dict(r) for r in c.execute('SELECT * FROM recurring')]
                 out['rules']=[dict(r) for r in c.execute('SELECT * FROM rules')]
@@ -359,6 +367,8 @@ def install(app,db,auth,notify,now,digest,cookie):
         with change() as c:
             auth(c,request,True)
             if data.accept:
+                import control
+                control.approve_offline(c,cid,now())
                 office.check_leave(c,cid)
                 pending=c.execute("select uid,created,kind from cases where id=?",(cid,)).fetchone()
                 if pending and pending['kind']=='overtime':office.unlocked(c,pending['uid'],office.monthof(pending['created']))
@@ -385,6 +395,16 @@ def install(app,db,auth,notify,now,digest,cookie):
         return await summarize(data.body)
 
     async def summarize(body):
+        import control
+        try:
+            result=await run_model(body)
+        except HTTPException:
+            control.health(db,'AI',False)
+            raise
+        control.health(db,'AI',True)
+        return result
+
+    async def run_model(body):
         url,key,model=office.ai_config()
         if not url.startswith('https://') or not key or not model:
             raise HTTPException(503,'AI belum dikonfigurasi')
@@ -400,6 +420,7 @@ def install(app,db,auth,notify,now,digest,cookie):
             raise HTTPException(502)
 
     manager.install(app,db,auth,notify,now,summarize)
+    app.state.supervisor=summarize
 
     @app.post('/api/source')
     async def source(data:Source,request:Request):

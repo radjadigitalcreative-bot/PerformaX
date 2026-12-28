@@ -23,6 +23,8 @@ def require_placement():
     return ai_path().with_name("require-placement").exists()
 
 def gate(c,uid,t):
+    if require_placement() and not company(c,uid):
+        raise HTTPException(409,'Penempatan belum diatur. Hubungi Owner.')
     p=window(c,uid,t)
     if p:
         if c.execute("select 1 from leave_plan join cases on cid=cases.id where pid=? and state='approved'",(p['id'],)).fetchone():
@@ -36,7 +38,7 @@ def gate(c,uid,t):
             if require_placement():raise HTTPException(409,"Owner perlu mengatur penempatan dan titik GPS sebelum absen.")
             if c.execute('select 1 from plans where uid=?',(uid,)).fetchone():raise HTTPException(409,'Hubungi Owner untuk jadwal berikutnya.')
             return None
-        branch=unit[0]
+        raise HTTPException(409,'Tidak ada jadwal aktif. Hubungi Owner untuk jadwal berikutnya.')
     site=site_for(c,uid,branch)
     if not site:
         raise HTTPException(409,'Titik cabang belum diatur untuk perusahaan ini. Hubungi Owner.')
@@ -284,10 +286,9 @@ def install(app,db,auth,require_owner,now,notify,finish):
                 result['aiModel']=model if key else ''
                 result['trendNote']=manager.workload(c,t,co)
                 result['pending']=sum(c.execute(f"select count(*) from {tab} a left join units n on n.uid=a.uid where a.state='pending' and (?='' or coalesce(n.company,'—')=?)",(co,co)).fetchone()[0] for tab in ['cases','corrections'])
-                result['late']=c.execute("""select count(distinct p.uid) from plans p left join units n on n.uid=p.uid where
-                    (p.begin+25200)/86400=(?+25200)/86400 and (select min(start) from shifts s where s.uid=p.uid and start>=p.begin-3600 and start<p.end)>p.begin+59
-                    and (?='' or coalesce(n.company,'—')=?)""",(t,co,co)).fetchone()[0]
-            return result
+                import control
+                result.update(control.counts(c,t,co))
+        return result
 
     @app.post('/api/supervisor-config')
     async def config(request:Request):

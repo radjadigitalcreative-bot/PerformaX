@@ -135,3 +135,96 @@ class Rollout(unittest.TestCase):
                 self.assertIn(str(code),resp.text)
                 self.assertNotIn('private-example',resp.text)
                 self.assertEqual(office.ai_config()[2],payload['model'])
+    def test_shift_counts(self):
+        import control, reports
+        self.units()
+        t=reports.period('2027-01')[0]+44000
+        with api.db(True) as c:
+            c.execute("insert into geo10 values('Ten-A','Pusat',1,2,100)")
+            self.assertRaises(api.HTTPException,office.gate,c,self.uid,t)
+            c.execute("insert into plans(uid,begin,end,branch) values(?,?,?,'Pusat')",(self.uid,t,t+3600))
+            self.assertEqual(control.counts(c,t-1)['missing'],0)
+            self.assertEqual(control.counts(c,t)['missing'],1)
+            self.assertEqual(control.counts(c,t,'Ten-B')['missing'],0)
+            c.execute("insert into rates values(?,'2027-01',10,100,0,0,0,0)",(self.uid,))
+            c.execute("insert into shifts(uid,start,finish) values(?,?,?)",(self.uid,t+300,t+1800))
+            self.assertEqual(control.counts(c,t+3601),dict(missing=0,late=0))
+            self.assertRaises(api.HTTPException,office.gate,c,self.uid,t+3601)
+            c.execute('update rates set grace=4 where uid=?',(self.uid,))
+            self.assertEqual(control.counts(c,t+3601)['late'],1)
+    def test_placement_role(self):
+        self.units()
+        self.o.post(f'/api/security/{self.uid}/role/Manager')
+        for company,role in [('Ten-A','Manager'),('Ten-B','Karyawan')]:
+            self.assertEqual(self.o.post('/api/unit/'+str(self.uid),json=dict(company=company,branch='Kota')).status_code,200)
+            self.assertEqual(self.a.get('/api/work').json()['security']['role'],role)
+    def test_excel_and_calendar(self):
+        import io,openpyxl,datetime as dt
+        self.assertEqual(self.a.get('/api/roster-template').status_code,403)
+        book=openpyxl.load_workbook(io.BytesIO(self.o.get('/api/roster-template').content))
+        book.active.append(['Andi','andi@example.invalid','Test','A'])
+        buf=io.BytesIO();book.save(buf)
+        def upload(client,flag):
+            return client.post('/api/roster?save='+flag,content=buf.getvalue()).status_code
+        self.assertEqual(upload(self.a,'true'),403)
+        self.assertEqual(upload(self.o,'false'),200)
+        self.assertEqual(upload(self.o,'true'),200)
+        self.assertEqual(upload(self.o,'true'),409)
+        with api.db() as c:uid=c.execute("select id from staff where name='Andi'").fetchone()[0]
+        day=(dt.datetime.now(office.WIB).date()+dt.timedelta(days=2)).isoformat()
+        payload=dict(ids=[uid],days=[day],begin='21:00',end='05:00')
+        self.assertEqual(self.o.post('/api/batch-shift',json=payload).status_code,409)
+        self.o.post('/api/site',json=dict(company='Test',name='A',lat=1,lon=2,radius=70))
+        self.assertEqual(self.o.post('/api/batch-shift',json=payload).json(),1)
+        self.assertEqual(self.o.post('/api/batch-shift',json=payload).status_code,409)
+        self.assertEqual(self.a.get('/api/control/'+day[:7]).status_code,403)
+        row=self.o.get('/api/control/'+day[:7]+'?co=Test').json()['calendar'][0]
+        self.assertEqual(row['end']-row['begin'],28800)
+    def test_offline_review(self):
+        import control
+        self.units()
+        t=api.now()
+        with api.db(True) as c:
+            c.execute("insert into geo10 values('Ten-A','Pusat',1,2,100)")
+            c.execute("insert into plans(uid,begin,end,branch) values(?,?,?,'Pusat')",(self.uid,t-600,t+600))
+        for i,k in enumerate(['start','stop']):
+            data=dict(ref='simulated-offline-'+k,observed=t-500+i*450,account=self.a.get('/api/me').json()['account'],kind=k)
+            self.assertEqual(self.a.post('/api/offline',json=data).status_code,200)
+            self.a.post('/api/offline',json=data)
+            with api.db() as c:
+                self.assertEqual(c.execute('select count(*) from offline11').fetchone()[0],i+1)
+                cid=c.execute('select max(cid) from offline11').fetchone()[0]
+            self.assertEqual(self.o.post('/api/case/'+str(cid),json=dict(accept=True,reply='Checked')).status_code,200)
+        with api.db() as c:self.assertEqual(c.execute('select finish-start from shifts where uid=?',(self.uid,)).fetchone()[0],450)
+    def test_periodic(self):
+        import control,asyncio
+        from unittest.mock import AsyncMock
+        t=1801044000
+        with api.db(True) as c:c.execute('insert into shifts(uid,start,finish) values(?,?,?)',(self.uid,t-7*86400,t-7*86400+50))
+        ai=AsyncMock(return_value='Saran')
+        with patch.object(office,'ai_config',return_value=('','fake','')):
+            for _ in range(2):asyncio.run(control.periodic(api.db,t,ai,lambda:None))
+        self.assertEqual(ai.await_count,1)
+    def test_anomaly_and_followup(self):
+        import teamwork
+        t=api.now()
+        with patch.object(api,'verify_punch'):
+            for _ in range(2):
+                self.assertEqual(self.a.post('/api/shift/start',json=dict(lat=1,lon=2,observed=t,accuracy=5,mock=True)).status_code,422)
+        with api.db(True) as c:
+            self.assertEqual(c.execute("select count(*) from inbox where kind='check11'").fetchone()[0],1)
+            self.assertFalse(c.execute('select 1 from shifts where uid=?',(self.uid,)).fetchone())
+            jid=c.execute("insert into jobs(uid,title,due,created,urgent) values(?,'Test',?,?,0)",(self.uid,t-172800,t-180000)).lastrowid
+            teamwork.escalate(c,t);teamwork.escalate(c,t)
+            self.assertEqual(c.execute("select count(*) from inbox where tag=?",('follow24:'+str(jid),)).fetchone()[0],1)
+    def test_update(self):
+        import tempfile,pathlib,hashlib
+        for route in ['mobile-build','mobile-version']:
+            self.assertEqual(browser().get('/api/'+route).status_code,401)
+        with tempfile.TemporaryDirectory() as tmp:
+            import control
+            target=pathlib.Path(tmp)/'Performax-Pro.apk'
+            target.write_bytes(b'fake apk')
+            with patch('pathlib.Path.open',return_value=target.open('rb')),patch('pathlib.Path.exists',return_value=True):
+                data=self.a.get('/api/mobile-version').json()
+                self.assertEqual(data['sha256'],hashlib.sha256(b'fake apk').hexdigest())

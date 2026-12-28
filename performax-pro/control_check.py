@@ -1,0 +1,78 @@
+"""CI-only local two-context UI check with synthetic accounts and fake GPS."""
+import shutil, socket, threading, time
+from playwright.sync_api import sync_playwright, expect
+import uvicorn
+from test_pro import api
+sock=socket.socket()
+sock.bind(('127.0.0.1',0))
+api.origin='http://localhost:'+str(sock.getsockname()[1])
+api.cookie='local_browser_test'
+with api.db(True) as c:
+    uid=c.execute("INSERT INTO staff(name,email) VALUES('Demo','demo@example.invalid')").lastrowid
+    c.execute("update staff set sub='owner' where id=1")
+    c.execute("insert into trusted values(?, 'demo', 'Web/PWA')",(uid,))
+    for k,u in [('owner',1),('worker',uid)]:
+        c.execute('INSERT INTO sessions VALUES(?,?,?)',(api.digest(k),u,api.now()+120))
+server=uvicorn.Server(uvicorn.Config(api.app,log_level='error',ws='none'))
+thread=threading.Thread(target=server.run,kwargs=dict(sockets=[sock]),daemon=True)
+thread.start()
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
+    def page(token,width):
+        ctx=browser.new_context(viewport=dict(width=width,height=800),geolocation=dict(latitude=-6,longitude=106,accuracy=20),permissions=['geolocation'])
+        ctx.add_cookies([dict(name=api.cookie,value=token,url=api.origin)])
+        p=ctx.new_page()
+        p.route('https://tile.openstreetmap.org/**',lambda route:route.abort())
+        p.on('pageerror',lambda e: print('UI error:',e))
+        p.set_default_timeout(8000)
+        p.goto(api.origin,wait_until='domcontentloaded')
+        return p
+    with api.db(True) as c:
+        c.execute("insert into units values(?,'RDC','A',0)",(uid,))
+    p=page('owner',360)
+    p.on("dialog",lambda d:d.accept())
+    p.locator('#goTen').click()
+    expect(p.locator('#numbers10')).to_contain_text('Karyawan')
+    import io,openpyxl
+    book=openpyxl.Workbook()
+    book.active.append(['Nama','Email Google','Perusahaan','Cabang'])
+    book.active.append(['Contoh','synthetic@sample.invalid','Simulasi','Cabang'])
+    buf=io.BytesIO();book.save(buf)
+    p.locator('#rosterPro summary').click()
+    p.locator('#sheetPro').set_input_files(dict(name='sim.xlsx',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer=buf.getvalue()))
+    p.locator('#previewPro').click()
+    expect(p.locator('#rowsPro')).to_contain_text('Contoh')
+    p.locator('#calendarPro summary').click()
+    p.locator('#gridPro button').first.click()
+    expect(p.locator('#gridPro button').first).to_have_attribute('aria-pressed','true')
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    print('PASS roster preview + calendar')
+    p.locator('#trendTen > summary').click()
+    p.locator('#policy10 input[name=quota]').fill('7')
+    p.locator('#policy10 button').click()
+    expect(p.locator('#balance10')).to_contain_text('Sisa 7')
+    p.locator('#calcBox summary').click()
+    p.locator('#thrBase').fill('200000')
+    p.locator('#thrRate').fill('50')
+    p.locator('#calcPro').click()
+    expect(p.locator('#money10 input[name=thr]')).to_have_value('100000')
+    p.locator('#money10 button[value=lock]').click()
+    expect(p.locator('#payInfo10')).to_contain_text('Terkunci')
+    p.locator('#groupsTen summary').click()
+    p.locator('#talk10 textarea').fill('Simulasi grup')
+    p.locator('#talk10 button').click()
+    expect(p.locator('#posts10')).to_contain_text('Simulasi grup')
+    w=page('worker',375)
+    w.locator('#goTen').click()
+    w.locator('#groupsTen summary').click()
+    expect(w.locator('#posts10')).to_contain_text('Simulasi grup')
+    expect(w.locator('#numbers10')).to_be_hidden()
+    w.locator('#trendTen > summary').click()
+    expect(w.locator('#payInfo10')).to_contain_text('Terkunci')
+    expect(w.locator('#balance10')).to_contain_text('Sisa 7')
+    expect(w.locator('#ownerPro')).to_be_hidden()
+    p.goto(api.origin+'/#team')
+    p.wait_for_selector('#workspace[data-page=team]')
+    print('250 simulated locations ms',p.evaluate('''()=>{const rows=Array.from({length:250},(_,i)=>({id:i+10,name:'Demo '+i,status:'live',lat:-6+i*.001,lon:106,observed:Date.now()/1000,accuracy:10,email:'demo@example.invalid'}));let t=performance.now();render(rows);return performance.now()-t}'''))
+    expect(p.locator('#list .row')).to_have_count(250)
+    print('PASS payroll, quota, messages, private dashboard')

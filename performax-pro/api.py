@@ -252,11 +252,16 @@ async def shift(action:str,request:Request,payload:dict|None=None):
         verify_punch(c,u,request,action,proof)
         if action=='start':
             if fix and fix.mock:
-                raise HTTPException(422,'Lokasi simulasi tidak diterima')
+                operations.send(c,operations.owner(c),'check11',u['name']+' • Perangkat melaporkan simulasi lokasi saat absen. Periksa bersama karyawan.',False,'mockstart:'+str(u['id'])+':'+str(now()//600))
+                from fastapi.responses import JSONResponse
+                return JSONResponse({'detail':'Lokasi simulasi tidak diterima'},status_code=422)
             checked=now()
             operations.attendance(c,u['id'],checked,fix)
             if not c.execute('INSERT OR IGNORE INTO shifts(uid,start) VALUES(?,?)',(u['id'],checked)).rowcount:
                 raise HTTPException(409)
+            prior=c.execute('select finish from shifts where uid=? and finish is not null order by finish desc limit 1',(u['id'],)).fetchone()
+            if prior and checked-prior[0]<300:
+                operations.send(c,operations.owner(c),'check11',u['name']+' • Absen kembali kurang dari 5 menit setelah pulang. Periksa pergantian shift.',False,'recheck:'+str(u['id'])+':'+str(checked//300))
             c.execute('update sessions set expires=max(expires,?) where token=? and uid=?',(checked+86400,digest(request.cookies[cookie]),u['id']))
             request.state.renew=True
         elif action=='stop':
@@ -751,3 +756,6 @@ workforce.install(app,db,auth,require_owner,now,notify)
 
 import office
 office.install(app,db,auth,require_owner,now,notify,finish)
+
+import control
+control.install(app,db,auth,require_owner,now,notify,Employee)

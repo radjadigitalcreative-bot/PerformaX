@@ -42,6 +42,8 @@ def escalate(c,t):
         if t>=j['due']+60*policy['late']:
             for recipient in {owner(c),j['lead']} - {None,0}:
                 send(c,recipient,'overdue',j['name']+' melewati tenggat • '+j['title'],True,'late:'+str(j['id']))
+        if t>=j['due']+60*policy['late']+86400:
+            send(c,owner(c),'overdue','Belum selesai setelah 24 jam • '+j['title'],True,'follow24:'+str(j['id']))
         if repeat and j['urgent'] and j['state']=='open':
             rule=c.execute("SELECT * FROM rules WHERE kind='urgent'").fetchone()
             age=t-j['created']-rule['minutes']*60
@@ -75,7 +77,14 @@ def install(app,db,auth,notify,now):
                    (data.lead,data.company,data.branch)).fetchone():
                     raise HTTPException(422,'Pilih atasan yang sudah terdaftar di cabang tersebut')
             c.execute('UPDATE units SET lead=0 WHERE lead=? AND (company!=? OR branch!=?)',(uid,data.company,data.branch))
-            c.execute('INSERT OR REPLACE INTO units VALUES(?,?,?,?)',(uid,data.company,data.branch,data.lead))
+            if not data.company.strip() or not data.branch.strip():raise HTTPException(422)
+            old=c.execute('select company from units where uid=?',(uid,)).fetchone()
+            if old and old[0]==data.company:
+                c.execute('update units set branch=?,lead=? where uid=?',(data.branch,data.lead,uid))
+                import access
+                access.log(c,uid,'Penempatan dalam perusahaan diperbarui • jabatan tetap')
+            else:
+                c.execute('INSERT OR REPLACE INTO units VALUES(?,?,?,?)',(uid,data.company,data.branch,data.lead))
         notify(uid)
         return True
 

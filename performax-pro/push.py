@@ -28,7 +28,11 @@ def dispatch(db):
                 json={'message':{'token':r['token'],'android':{'priority':'HIGH','ttl':'300s'},
                                  'data':{'type':'inbox'}}})
             except httpx.TransportError:
+                import control
+                control.health(db,'FCM',False)
                 continue
+            import control
+            control.health(db,'FCM',response.status_code==200)
             with db(True) as c:
                 if response.status_code==200:
                     c.execute('INSERT OR REPLACE INTO sent VALUES(?,?)',(r['session'],r['last']))
