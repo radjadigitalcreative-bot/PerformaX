@@ -1513,7 +1513,16 @@ async function load10(){
   choices10($('room10'),a.rooms.map(r=>[r.filter(Boolean).join(' • '),JSON.stringify(r)]))
   await Promise.all([readRoom10(false),history10(false)])
  }catch(e){if(key===ticket10)showError10(e)}
- finally{if(key===ticket10)$('office').inert=false}
+ finally{if(key===ticket10){
+  $('office').inert=false
+  if(setupZai&&page==='office'&&me.owner&&!$('ai10').hidden){
+   setupZai=false
+   $('gem10').reset()
+   $('ai10').open=true
+   $('gem10').elements.key.focus({preventScroll:true})
+   $('gem10').elements.key.scrollIntoView({block:'center',behavior:'instant'})
+  }
+ }}
 }
 function job10(){
  const a=panel10,j=a.jobs.find(j=>j.id===$('job10').value*1)
@@ -1595,5 +1604,12 @@ function clear10(){
 const gotoOffice=link('office','Operasional','performance');gotoOffice.id='goTen'
 $('home').after(gotoOffice)
 $('profileCard').prepend(link('office','Operasional • Grup dan arsip','performance'))
+let setupZai=location.search==='?setup=zai'
+try{
+ if(!location.hash&&!location.search&&Number(sessionStorage.getItem('zaiReturn'))>Date.now())setupZai=true
+ sessionStorage.removeItem('zaiReturn')
+ if(setupZai)$('welcome').querySelector('a').addEventListener('click',()=>sessionStorage.setItem('zaiReturn',String(Date.now()+600000)))
+}catch{}
+if(setupZai)history.replaceState(null,'','/?setup=zai#office')
 boot().catch(()=>info('Tidak terhubung. Catatan offline tersedia setelah login pertama.'))
 </script></html>
