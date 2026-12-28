@@ -37,7 +37,7 @@
 <div id="entries10"></div><button id="more10">Muat lebih lama</button></details>
 <details id="audit10" hidden><summary>Aktivitas penting</summary><div id="logs10"></div></details>
 <details id="ai10" hidden><summary>AI Supervisor</summary><p id="aiState10"></p>
-<form id="gem10" autocomplete="off"><p>Jika diaktifkan, draf, ringkasan agregat dan peringatan otomatis yang diizinkan akan diproses penyedia terpilih. Verifikasi Z.ai mengirim satu pesan uji tanpa data karyawan. Biaya mengikuti akun penyedia.</p><label>Penyedia AI<select name="provider" id="provider10"><option value="zai">Z.ai</option><option value="gemini">Gemini</option></select></label><label>Nama model<input name="model" value="glm-5.3-flash" required></label><label>Kunci API<input type="password" name="key" autocomplete="new-password" required></label><button>Verifikasi dan aktifkan</button></form><button class="alt" id="clear10">Hapus konfigurasi ini</button></details>
+<form id="gem10" autocomplete="off"><p>Jika diaktifkan, draf, ringkasan agregat dan peringatan otomatis yang diizinkan akan diproses penyedia terpilih. Gunakan Standard API Key Z.ai. Verifikasi Z.ai mengirim satu pesan uji tanpa data karyawan. Biaya mengikuti akun penyedia.</p><label>Penyedia AI<select name="provider" id="provider10"><option value="zai">Z.ai</option><option value="gemini">Gemini</option></select></label><label>Nama model<input name="model" value="glm-4.5-flash" required></label><label>Kunci API<input type="password" name="key" autocomplete="new-password" required></label><button>Verifikasi dan aktifkan</button></form><button class="alt" id="clear10">Hapus konfigurasi ini</button></details>
 </section>
 <section id="hub" hidden>
 <div class="row"><h2>Periode</h2><input aria-label="Bulan kerja" id="hmth" type="month"></div>
@@ -1581,9 +1581,10 @@ async function history10(more){
 $('more10').onclick=()=>history10(true).catch(showError10)
 $('type10').onchange=()=>history10(false).catch(showError10)
 $('mo10').onchange=$('reload10').onclick=load10
-$('provider10').onchange=e=>{const f=$('gem10').elements;f.key.value='';f.model.value=e.target.value==='zai'?'glm-5.3-flash':''}
+$('provider10').onchange=e=>{const f=$('gem10').elements;f.key.value='';f.model.value=e.target.value==='zai'?'glm-4.5-flash':''}
 $('gem10').onsubmit=async e=>{e.preventDefault();if(!confirm('Verifikasi dan aktifkan penyedia ini untuk draf dan ringkasan?'))return
- try{await post10('supervisor-config',fields(e.target),'Konfigurasi disimpan.')}catch(err){showError10(err)}finally{e.target.reset()}}
+ const f=e.target,b=f.querySelector('button');if(b.disabled)return;b.disabled=true
+ try{await post10('supervisor-config',fields(f),'Konfigurasi disimpan.');f.elements.key.value=''}catch(err){showError10(err);$('aiState10').textContent=err.message}finally{b.disabled=false}}
 $('clear10').onclick=()=>{if(confirm('Hapus konfigurasi AI?'))post10('supervisor-config',{remove:true}).catch(showError10)}
 function clear10(){
  ticket10++;panel10=null;$('gem10').reset();$('talk10').reset()

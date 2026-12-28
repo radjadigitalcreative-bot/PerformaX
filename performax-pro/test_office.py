@@ -129,3 +129,9 @@ class Rollout(unittest.TestCase):
             send.return_value=httpx.Response(200,json={'choices':[{'message':{'content':''}}]})
             self.assertNotEqual(self.o.post('/api/supervisor-config',json=dict(payload,key='other.test.sample')).status_code,200)
             self.assertEqual(office.ai_config()[1],payload['key'])
+            for status,code in [(400,1211),(400,1214),(429,1113),(503,500)]:
+                send.return_value=httpx.Response(status,json={'error':{'code':code,'message':'private-example'}})
+                resp=self.o.post('/api/supervisor-config',json=dict(payload,model='glm-4.5-flash'))
+                self.assertIn(str(code),resp.text)
+                self.assertNotIn('private-example',resp.text)
+                self.assertEqual(office.ai_config()[2],payload['model'])

@@ -1,4 +1,4 @@
-const name='performax-shell-10-zai'
+const name='performax-shell-10-zai2'
 const shell=['/','/leaflet.css','/leaflet.js','/pro.svg','/manifest.webmanifest']
 self.addEventListener('install',e=>e.waitUntil(caches.open(name).then(c=>c.addAll(shell)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(Promise.all([self.clients.claim(),caches.delete('performax-shell-9'),caches.delete('performax-shell-8'),caches.delete('performax-shell-2'),caches.delete('performax-shell-4'),caches.delete('performax-shell-6')])))

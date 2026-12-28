@@ -306,10 +306,20 @@ def install(app,db,auth,require_owner,now,notify,finish):
         try:
             async with httpx.AsyncClient(timeout=20) as h:
                 if provider=='zai':
-                    r=await h.post(ZAI,headers={'Authorization':'Bearer '+key},json={'model':model,'thinking':{'type':'disabled'},'max_tokens':32,'messages':[{'role':'user','content':'Balas singkat: siap.'}]})
-                    if r.status_code in (401,403):raise HTTPException(422,'Akses Z.ai ditolak. Periksa izin kunci API.')
-                    if r.status_code==429:raise HTTPException(429,'Periksa kuota atau batas permintaan Z.ai.')
-                    if r.status_code!=200 or not answer(r):raise HTTPException(422,'Model Z.ai belum merespons. Periksa model dan akses API.')
+                    r=await h.post(ZAI,headers={'Authorization':'Bearer '+key},json={'model':model,'thinking':{'type':'disabled'},'max_tokens':128,'messages':[{'role':'user','content':'Balas singkat: siap.'}]})
+                    if r.status_code!=200:
+                        try:code=str(r.json()['error']['code'])
+                        except (ValueError,KeyError,TypeError):code=''
+                        msg={'1113':'Saldo atau paket API tidak tersedia.','1211':'Nama model tidak dikenali. Coba glm-4.5-flash.','1212':'Model ini tidak mendukung chat.','1210':'Parameter API tidak sesuai.','1214':'Nilai parameter API ditolak.'}.get(code)
+                        if not msg:
+                            if r.status_code in (401,403):msg='Periksa izin Standard API Key dan akses model.'
+                            elif r.status_code==429:msg='Batas permintaan tercapai. Coba lagi nanti.'
+                            elif r.status_code>=500:msg='Layanan sedang bermasalah. Coba lagi nanti.'
+                            else:msg='Periksa akses model dan jenis kunci API.'
+                        label=str(r.status_code)+('/'+code if re.fullmatch('[0-9]{3,5}',code) else '')
+                        raise HTTPException(422,'Z.ai '+label+' • '+msg)
+                    try:answer(r)
+                    except (ValueError,KeyError,TypeError,IndexError):raise HTTPException(422,'Z.ai tidak mengembalikan teks. Periksa model.')
                 else:
                     r=await h.get('https://generativelanguage.googleapis.com/v1beta/models/'+model,headers={'x-goog-api-key':key})
                     if r.status_code!=200 or 'generateContent' not in r.json().get('supportedGenerationMethods',[]):raise HTTPException(422,'Akses ke model tidak dapat diverifikasi.')
