@@ -60,7 +60,7 @@ public final class Workspace extends Activity {
     if(chooser!=null)chooser.onReceiveValue(null);
     chooser=cb;
     Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-    pick.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","video/mp4","application/pdf"});
+    pick.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png","video/mp4","application/pdf","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
     try{startActivityForResult(pick,31);}catch(ActivityNotFoundException e){chooser=null;cb.onReceiveValue(null);}
     return true;
    }
@@ -106,7 +106,7 @@ public final class Workspace extends Activity {
   if(code==41&&camera!=null){if(g.length>0&&g[0]==0)camera.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});else camera.deny();camera=null;}
  }
  void save(Uri u){
-  if(!own(u)||u.getPath()==null||!u.getPath().matches("/api/(report/[0-9]{4}-[0-9]{2}|vault/[0-9]+|proof/[0-9]+)"))return;
+  if(!own(u)||u.getPath()==null||!u.getPath().matches("/api/(roster-template|report/[0-9]{4}-[0-9]{2}|vault/[0-9]+|proof/[0-9]+)"))return;
   String fmt=u.getQueryParameter("fmt");
   String ext=u.getPath().startsWith("/api/vault/")?"pdf":"pdf".equals(fmt)?"pdf":"xlsx".equals(fmt)?"xlsx":"bin";
   String mime=ext.equals("pdf")?"application/pdf":ext.equals("xlsx")?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"application/octet-stream";

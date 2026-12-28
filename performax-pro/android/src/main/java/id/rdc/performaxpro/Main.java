@@ -14,6 +14,63 @@ import com.google.android.gms.tasks.Tasks;
 import java.util.concurrent.TimeUnit;
 import org.json.*;
 public class Main extends Activity {
+ boolean updating;
+ void checkRelease(boolean manual){
+  if(updating)return;
+  updating=true;
+  new Thread(()->{
+   try{
+    JSONObject v=new JSONObject(Pro.call("/api/mobile-version",null));
+    int code=v.getInt("code");
+    String hash=v.getString("sha256");
+    if(!hash.matches("[a-f0-9]{64}"))throw new Exception();
+    Pro.prefs.edit().putLong("updateAt",System.currentTimeMillis()).apply();
+    runOnUiThread(()->{
+     if(visible!=this||isFinishing())return;
+     if(code<=BuildConfig.VERSION_CODE){if(manual)say("Versi terbaru terpasang");return;}
+     new AlertDialog.Builder(this).setTitle("Performax Pro "+v.optString("version"))
+       .setMessage("Unduh pembaruan resmi? Buka berkas di Unduhan lalu konfirmasi pemasangan Android.")
+       .setNegativeButton("Nanti",null).setPositiveButton("Unduh",(d,w)->downloadRelease(code,hash)).show();
+    });
+   }catch(Exception e){if(manual)runOnUiThread(()->say("Gagal memeriksa pembaruan"));}
+   finally{runOnUiThread(()->updating=false);}
+  },"version").start();
+ }
+ void downloadRelease(int code,String hash){
+  if(updating)return;
+  updating=true;
+  say("Mengunduh pembaruan…");
+  new Thread(()->{
+   java.io.File tmp=null;
+   java.net.HttpURLConnection h=null;
+   Uri uri=null;
+   try{
+    h=(java.net.HttpURLConnection)new java.net.URL(Pro.base+"/api/mobile-build").openConnection();
+    h.setInstanceFollowRedirects(false);h.setConnectTimeout(10000);h.setReadTimeout(30000);
+    h.setRequestProperty("Cookie","__Host-pro="+Pro.prefs.getString("token",""));
+    h.setRequestProperty("Origin",Pro.base);
+    if(h.getResponseCode()!=200)throw new java.io.IOException();
+    tmp=java.io.File.createTempFile("update",".apk",getCacheDir());
+    var digest=java.security.MessageDigest.getInstance("SHA-256");
+    try(var in=new java.security.DigestInputStream(h.getInputStream(),digest);var out=new java.io.FileOutputStream(tmp)){
+     byte[] buf=new byte[32768];int total=0,n;
+     while((n=in.read(buf))!=-1){if((total+=n)>100000000)throw new java.io.IOException();out.write(buf,0,n);}
+    }
+    if(!hash.equals(String.format("%064x",new java.math.BigInteger(1,digest.digest()))))throw new SecurityException();
+    if(Build.VERSION.SDK_INT<29){
+     runOnUiThread(()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(Pro.base+"/api/mobile-build"))));return;
+    }
+    ContentValues cv=new ContentValues();
+    cv.put("_display_name","Performax-Pro-"+code+".apk");cv.put("mime_type","application/vnd.android.package-archive");cv.put("is_pending",1);
+    uri=getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
+    if(uri==null)throw new java.io.IOException();
+    try(var out=getContentResolver().openOutputStream(uri)){java.nio.file.Files.copy(tmp.toPath(),out);}
+    cv.clear();cv.put("is_pending",0);getContentResolver().update(uri,cv,null,null);uri=null;
+    runOnUiThread(()->say("Pembaruan siap. Buka Performax-Pro-"+code+".apk di Unduhan."));
+   }catch(Exception e){runOnUiThread(()->say("Pembaruan gagal. Coba lagi dari Profil."));}
+   finally{if(h!=null)h.disconnect();if(tmp!=null)tmp.delete();if(uri!=null)try{getContentResolver().delete(uri,null,null);}catch(Exception ignored){}runOnUiThread(()->updating=false);}
+  },"download").start();
+ }
  void offlineNote(){
   String account=Pro.prefs.getString("account","");
   if(account.isEmpty()){say("Hubungkan akun terlebih dahulu.");return;}
@@ -173,11 +230,13 @@ public class Main extends Activity {
    card.state.setText("Kehadiran tim");card.clock.setVisibility(View.GONE);
    JSONObject stats=w.optJSONObject("overview").optJSONObject("attendance");
    int leave=stats==null?0:stats.optInt("leave");
-   card.detail.setTextSize(17);card.detail.setText(total+" karyawan\n"+here+" hadir    "+leave+" izin    "+Math.max(0,total-here-leave)+" belum");
+   card.detail.setTextSize(17);card.detail.setText(total+" karyawan\n"+here+" hadir    "+leave+" izin    "+(stats==null?0:stats.optInt("missing"))+" belum");
   }
   if(owner&&(home||tab.equals("Peta"))){
 
    if(home){
+    menu("Pusat kendali dan laporan AI","office","controlPro");
+    menu("Impor Excel dan kalender shift","office","rosterPro");
     menu("Dasbor eksekutif","office","overviewTen");
     LinearLayout quick=new LinearLayout(this);page.addView(quick);
     tile(quick,"Karyawan",false,()->open("hub","employees"));
@@ -199,6 +258,7 @@ public class Main extends Activity {
    label("Peta tim",21);buildMap();
   }
   if(tab.equals("Profil")){
+   button("Periksa pembaruan • "+BuildConfig.VERSION_NAME,()->checkRelease(true));
    button(Pro.prefs.getBoolean("night",false)?"Tema terang":"Tema gelap",()->{Pro.prefs.edit().putBoolean("night",!Pro.prefs.getBoolean("night",false)).apply();recreate();});
    menu("Kalender, KPI dan dokumen","hub","hub");
    label(u.optString("name"),21);label(u.optString("email"),15);
@@ -440,6 +500,7 @@ public class Main extends Activity {
  }
  protected void onResume(){
   super.onResume();visible=this;
+  if(Pro.prefs.contains("token")&&System.currentTimeMillis()-Pro.prefs.getLong("updateAt",0)>21600000)checkRelease(false);
   if(Pro.prefs.contains("token"))Pro.io.execute(()->{
    try{
     JSONObject profile=new JSONObject(Pro.call("/api/me",null));
