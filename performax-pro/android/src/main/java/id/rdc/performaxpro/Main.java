@@ -178,6 +178,7 @@ public class Main extends Activity {
   if(owner&&(home||tab.equals("Peta"))){
 
    if(home){
+    menu("Dasbor eksekutif","office","overviewTen");
     LinearLayout quick=new LinearLayout(this);page.addView(quick);
     tile(quick,"Karyawan",false,()->open("hub","employees"));
     tile(quick,"Buat tugas",false,()->open("jobs","job"));
@@ -228,6 +229,7 @@ public class Main extends Activity {
   if(tab.equals("Riwayat"))history();
   if(tab.equals("Lainnya")||owner&&tab.equals("Tim"))directory(owner);
   if(tab.equals("Kinerja")){
+   menu("Tren KPI dan rekap","office","trendTen");
    menu("Rekap bulanan dan ekspor Excel","performance","period");
    menu("Slip gaji dan PDF","pay","period");
    menu(owner?"Administrasi dan KPI":"Pengajuan dan laporan","hr","hr");
@@ -286,6 +288,7 @@ public class Main extends Activity {
   }
   button("Buka semua tugas",()->open("jobs"));
   }
+  if(tab.equals("Pesan"))menu("Grup dan status pesan","office","groupsTen");
   if(tab.equals("Pesan")||owner&&home){
   if(tab.equals("Pesan")){
    menu("Percakapan tim","mail","people");
@@ -331,6 +334,7 @@ public class Main extends Activity {
   b.setOnClickListener(v->open(route,focus));page.addView(b);
  }
  void directory(boolean owner){
+  menu(owner?"Dasbor, persetujuan dan penggajian":"Grup, persetujuan dan saldo cuti","office","office");
   menu(owner?"Manajemen karyawan dan perusahaan":"Profil kerja, target dan dokumen","hub","hub");
   menu("Kalender dan jadwal berulang","hub","calendar");
   menu("Koreksi absensi","hub","corrections");
@@ -429,6 +433,11 @@ public class Main extends Activity {
   })).show());
   page=mainPage;
  }
+ JSONArray receiptIds(JSONArray rows){
+  JSONArray ids=new JSONArray();
+  for(int k=0;k<rows.length();k++)ids.put(rows.optJSONObject(k).optInt("id"));
+  return ids;
+ }
  protected void onResume(){
   super.onResume();visible=this;
   if(Pro.prefs.contains("token"))Pro.io.execute(()->{
@@ -440,6 +449,7 @@ public class Main extends Activity {
     });
     if(profile.optInt("admin")==0)flushNotes(profile.getString("account"));
     JSONObject work=new JSONObject(Pro.call("/api/work?company="+Uri.encode(profile.optBoolean("owner")?Pro.prefs.getString("scope",""):""),null));runOnUiThread(()->renderWork(profile,work));JSONArray m=work.getJSONArray("inbox");
+    if(m.length()>0)try{Pro.call("/api/received",new JSONObject().put("ids",receiptIds(m)));}catch(Exception ignored){}
     if(!Pro.firebase)say("Push belum dikonfigurasi");
     for(int i=0;i<m.length();i++){JSONObject x=m.getJSONObject(i);
      if(x.getInt("urgent")==1&&x.getInt("seen")==0){urgent(x);break;}}
@@ -481,12 +491,19 @@ public class Main extends Activity {
   if(user==null||user.optInt("admin")!=0)return;
   String account=user.optString("account");
   if(!user.isNull("shift")){punch.run("stop",new JSONObject(),account);return;}
-  JSONObject p=plan();JSONArray zones=work.optJSONArray("zones");
-  for(int i=0;p!=null&&i<zones.length();i++)if(p.optString("branch").equals(zones.optString(i))){
-   new AlertDialog.Builder(this).setTitle("Absen masuk").setMessage("Periksa lokasi satu kali untuk radius cabang?")
-    .setPositiveButton("Periksa",(d,k)->startWork()).setNegativeButton("Batal",null).show();return;
-  }
-  punch.run("start",new JSONObject(),account);
+  Pro.io.execute(()->{
+   try{
+    JSONObject gate=new JSONObject(Pro.call("/api/window",null));
+    runOnUiThread(()->{
+     if(visible!=this||user==null||!account.equals(user.optString("account")))return;
+     if(!gate.optBoolean("allowed")){say(gate.optString("message","Periksa jadwal kerja."));return;}
+     if(gate.optBoolean("gps")){
+      new AlertDialog.Builder(this).setTitle("Absen masuk").setMessage("Periksa lokasi satu kali untuk radius cabang?")
+       .setPositiveButton("Periksa",(d,k)->startWork()).setNegativeButton("Batal",null).show();
+     }else punch.run("start",new JSONObject(),account);
+    });
+   }catch(Exception ex){say("Jadwal belum dapat diperiksa. Coba lagi atau masuk kembali.");}
+  });
  }
  protected void onSaveInstanceState(Bundle state){state.putString("proTab",tab);super.onSaveInstanceState(state);}
  public void onBackPressed(){if(user!=null&&!tab.equals("Beranda"))select("Beranda");else super.onBackPressed();}

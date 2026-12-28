@@ -25,6 +25,7 @@ public final class Workspace extends Activity {
  static final Map<String,String> routes=new HashMap<>();
  static {
   routes.put("hub","Pusat tim");
+  routes.put("office","Operasional");
   routes.put("jobs","Tugas & bukti");
   routes.put("mail","Pesan tim");
   routes.put("performance","Kinerja");
