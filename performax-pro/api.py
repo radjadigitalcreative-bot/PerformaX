@@ -74,6 +74,8 @@ async def guard(req, call_next):
             except HTTPException:
                 pass
     res=await call_next(req)
+    if getattr(req.state,'renew',False) and res.status_code==200:
+        res.set_cookie(cookie,req.cookies[cookie],max_age=86400,secure=True,httponly=True,samesite='lax')
     if actor and 200<=res.status_code<400:
         with db(True) as c:
             access.log(c,actor,req.method+' '+target[2])
@@ -251,9 +253,12 @@ async def shift(action:str,request:Request,payload:dict|None=None):
         if action=='start':
             if fix and fix.mock:
                 raise HTTPException(422,'Lokasi simulasi tidak diterima')
-            operations.attendance(c,u['id'],now(),fix)
-            if not c.execute('INSERT OR IGNORE INTO shifts(uid,start) VALUES(?,?)',(u['id'],now())).rowcount:
+            checked=now()
+            operations.attendance(c,u['id'],checked,fix)
+            if not c.execute('INSERT OR IGNORE INTO shifts(uid,start) VALUES(?,?)',(u['id'],checked)).rowcount:
                 raise HTTPException(409)
+            c.execute('update sessions set expires=max(expires,?) where token=? and uid=?',(checked+86400,digest(request.cookies[cookie]),u['id']))
+            request.state.renew=True
         elif action=='stop':
             finish(c,u['id'])
         else:
@@ -743,3 +748,6 @@ async def save_maps(request:Request):
 
 import workforce
 workforce.install(app,db,auth,require_owner,now,notify)
+
+import office
+office.install(app,db,auth,require_owner,now,notify,finish)

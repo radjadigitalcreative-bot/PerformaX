@@ -30,8 +30,9 @@ def record(c,u,sid,fix,t,live=True):
           (sid,fix.observed,fix.lat,fix.lon,fix.accuracy,sid,fix.observed-29,fix.observed+29))
     if not live:
         return
-    site=c.execute('''SELECT sites.* FROM plans JOIN sites ON branch=name
-        WHERE uid=? AND begin<=? AND end>?''',(u['id'],t,t)).fetchone()
+    import office
+    p=office.window(c,u['id'],t)
+    site=office.site_for(c,u['id'],p['branch']) if p else None
     if not site:
         return
     a,b,x,y=map(math.radians,(site['lat'],site['lon'],fix.lat,fix.lon))

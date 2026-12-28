@@ -1,5 +1,5 @@
 """Monthly internal estimates only. No payouts, no ledger writes."""
-import io,datetime as dt
+import io,json,datetime as dt
 from fastapi import Request,HTTPException,Response
 from pydantic import BaseModel,Field
 from operations import valid
@@ -27,7 +27,7 @@ columns={'name':'Karyawan','company':'Perusahaan','branch':'Cabang','scheduled':
  'overtime':'Lembur diajukan & disetujui (menit)','points':'Poin KPI','tasks':'Tugas selesai',
  'salary':'Gaji tercatat','daily':'Tambahan kehadiran','bonus':'Bonus tercatat','performance':'Bonus KPI',
  'extra':'Tambahan lembur','deduction':'Potongan tercatat','penalty':'Simulasi terlambat',
- 'loan':'Pengajuan pinjaman disetujui periode ini','payment':'Simulasi cicilan','net':'Estimasi bersih'}
+ 'loan':'Pengajuan pinjaman disetujui periode ini','payment':'Simulasi cicilan','thr':'THR','bpjs':'BPJS karyawan','tax':'PPh 21','net':'Estimasi bersih'}
 
 def calculate(c,month,u,now):
     begin,end=period(month)
@@ -35,6 +35,13 @@ def calculate(c,month,u,now):
     for user in c.execute("""SELECT id,name,company,branch,active FROM staff LEFT JOIN units ON id=uid
       WHERE admin=0 AND (id=? OR ?=1) ORDER BY name""",(u['id'],u['admin'])):
         uid=user['id']
+        saved_copy=c.execute('select snapshot from payroll10 where uid=? and month=?',(uid,month)).fetchone()
+        if saved_copy and saved_copy[0]:
+            snap=json.loads(saved_copy[0])
+            if not u['admin']:snap['rates']={}
+            snap['locked']=True
+            rows.append(snap)
+            continue
         args=(uid,begin,end)
         r=dict.fromkeys(columns,0)
         r.update(id=uid,name=user['name'],company=user['company'] or '—',branch=user['branch'] or '—')
@@ -52,7 +59,7 @@ def calculate(c,month,u,now):
                 r['leave']+=1
                 continue
             shifts=c.execute('''SELECT start,finish FROM shifts WHERE uid=? AND start<?
-               AND (finish>? OR (finish IS NULL AND start>=?)) ORDER BY start''',
+               AND (finish>? OR finish IS NULL) AND start>=? ORDER BY start''',
                (uid,p['end'],p['begin'],p['begin']-3600)).fetchall()
             if not shifts:
                 r['missing']+=int(p['end']<=now)
@@ -78,6 +85,10 @@ def calculate(c,month,u,now):
         r.update(daily=r['attended']*rates['daily'],penalty=r['late']*rates['late'],performance=r['points']*rates['point'],
                  extra=r['overtime']*rates['extra']//60,payment=rates['payment'])
         r['net']=sum(r[k] for k in ['salary','daily','bonus','performance','extra'])-r['deduction']-r['payment']-r['penalty']
+        adj=c.execute('select thr,bpjs,tax from payroll10 where uid=? and month=?',(uid,month)).fetchone()
+        if adj:r.update(dict(adj))
+        r['net']+=r['thr']-r['bpjs']-r['tax']
+        r['locked']=False
         rows.append(r)
     return sorted(rows,key=lambda x:-x['points'])
 
@@ -93,6 +104,10 @@ def install(app,db,auth,now):
         with db(True) as c:
             auth(c,request,True)
             valid(c,uid)
+            import office
+            office.unlocked(c,uid,month)
+            import access
+            access.log(c,auth(c,request,True)['id'],f'Tarif #{uid} {month}: {data.model_dump()}')
             c.execute('INSERT OR REPLACE INTO rates VALUES(?,?,?,?,?,?,?,?)',(uid,month,data.grace,data.late,data.extra,data.point,data.daily,data.payment))
         return True
 
@@ -138,10 +153,10 @@ def install(app,db,auth,now):
             pdf.setFont('Helvetica-Bold',20)
             pdf.drawString(40,790,'Performax Pro   /   Draf slip gaji')
             pdf.setFont('Helvetica',12)
-            pdf.drawString(40,762,month+'   WIB   |   Belum disahkan')
+            pdf.drawString(40,762,month+'   WIB   |   '+('Terkunci' if rows[0].get('locked') else 'Belum disahkan'))
             pdf.setFillColorRGB(.05,.17,.19)
             for i,(key,title) in enumerate(columns.items()):
-                y=706-25*i
+                y=706-21*i
                 v=rows[0][key]
                 pdf.setFont('Helvetica-Bold' if key=='net' else 'Helvetica',11)
                 pdf.drawString(40,y,title)

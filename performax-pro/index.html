@@ -10,6 +10,35 @@
 <section id="workspace" hidden>
 <span id="status" role="status"></span><div class="greet"><h1 id="heading"></h1><span id="roleBadge"></span></div><p id="today"></p>
 <div id="scopePanel" hidden><label>Perusahaan<select id="companyFilter"><option value="">Semua perusahaan</option></select></label></div>
+<section id="office" hidden>
+<div class="row"><label>Periode laporan<input id="mo10" type="month"></label><button id="reload10">Perbarui</button></div>
+<p role="status" id="note10"></p>
+<div id="overviewTen" hidden>
+<div id="numbers10"></div><article><h2>Perusahaan & cabang</h2><div id="branches10"></div><p id="forecast10"></p><div id="links10"></div></article></div>
+<details id="flow10"><summary>Tugas dan persetujuan</summary><div id="queue10"></div><div id="assign10" hidden>
+<label>Tugas aktif<select id="job10"></select></label><p id="review10"></p><div id="ops10"></div>
+<label>Alihkan tugas baru kepada<select id="delegate10"></select></label><button id="move10">Delegasikan tugas</button></div></details>
+<details id="trendTen"><summary>Tren KPI, cuti dan penggajian</summary>
+<label id="pick10">Karyawan<select id="worker10"></select></label>
+<p id="balance10"></p><div id="chart10"></div>
+<form id="policy10" hidden><label>Kuota cuti tahunan dalam shift · kosong jika belum ditentukan<input type="number" name="quota" min="0" max="366"></label><label>Akhir masa percobaan<input name="trial" type="date"></label><button>Simpan kebijakan</button></form>
+<h3>Komponen bulanan</h3><p id="payInfo10"></p>
+<form id="money10" hidden><p>Isi nominal yang sudah dihitung dan diperiksa. Jangan catat kembali nilai yang sama di bonus atau potongan.</p>
+<label>THR (Rp)<input name="thr" type="number" min="0" required></label>
+<label>BPJS bagian karyawan (Rp)<input name="bpjs" type="number" min="0" required></label>
+<label>PPh 21 (Rp)<input name="tax" type="number" min="0" required></label>
+<button value="save">Simpan komponen</button><button value="lock">Simpan dan kunci</button><button value="unlock">Buka kunci</button></form></details>
+<details id="groupsTen"><summary>Percakapan grup</summary><label>Perusahaan atau divisi<select id="room10"></select></label>
+<div id="posts10"></div><button id="old10" class="alt">Pesan sebelumnya</button>
+<form id="talk10"><label>Pesan grup<textarea name="body" required maxlength="700"></textarea></label><button>Kirim ke grup</button></form></details>
+<details id="archive10"><summary>Riwayat dan status pesan</summary>
+<label>Riwayat<select id="type10"><option value="jobs">Tugas</option><option value="plans">Jadwal</option><option value="shifts">Absensi</option><option value="cases">Pengajuan</option><option value="inbox">Kotak masuk</option><option value="status">Status pesan tim</option></select></label>
+<p id="receipt10">Diterima berarti aplikasi sudah mengambil pesan. Status ini tidak menjamin notifikasi muncul di layar.</p>
+<div id="entries10"></div><button id="more10">Muat lebih lama</button></details>
+<details id="audit10" hidden><summary>Aktivitas penting</summary><div id="logs10"></div></details>
+<details id="ai10" hidden><summary>AI Supervisor</summary><p id="aiState10"></p>
+<form id="gem10" autocomplete="off"><p>Jika diaktifkan, draf, ringkasan agregat dan peringatan otomatis yang diizinkan akan diproses Gemini. Biaya mengikuti akun penyedia.</p><label>Nama model<input name="model" placeholder="gemini-…" required></label><label>Kunci Gemini<input type="password" name="key" autocomplete="new-password" required></label><button>Verifikasi dan aktifkan</button></form><button class="alt" id="clear10">Hapus konfigurasi ini</button></details>
+</section>
 <section id="hub" hidden>
 <div class="row"><h2>Periode</h2><input aria-label="Bulan kerja" id="hmth" type="month"></div>
 <p id="hubNote" role="status"></p>
@@ -42,7 +71,7 @@
 <label>Rentang hari<input name="days" type="number" min="1" max="93" required value="28"></label><div id="week"></div>
 <label><input name="skip" type="checkbox" checked> Lewati hari libur</label><button>Buat rangkaian</button></form></details></details>
 <details id="corrections"><summary>Koreksi absensi</summary>
-<form id="fixForm"><label>Shift selesai<select name="sid" required></select></label><label>Masuk WIB<input name="start" type="datetime-local" required></label><label>Pulang WIB<input name="finish" type="datetime-local" required></label><label>Alasan<textarea name="reason" required minlength="3"></textarea></label><button>Ajukan koreksi</button></form>
+<form id="fixForm"><label>Shift aktif atau selesai<select name="sid" required></select></label><label>Masuk WIB<input name="start" type="datetime-local" required></label><label>Pulang WIB<input name="finish" type="datetime-local" required></label><label>Alasan<textarea name="reason" required minlength="3"></textarea></label><button>Ajukan koreksi</button></form>
 <div id="fixes"></div></details>
 </section>
 <details id="securityPanel" hidden><summary>Hak akses dan keamanan</summary><div id="security"></div></details><div id="home" hidden><div class="hero"><svg class="waves" aria-hidden="true" viewBox="0 0 320 230" preserveAspectRatio="none" fill="none"></svg><div id="heroBody"></div></div><div id="shortcuts"></div><div id="quickJobs"><div class="row"><h2>Tugas hari ini</h2><button id="all" class="plain">Lihat semua</button></div><div id="summaryBar"></div><div id="homeList" class="surface"></div></div></div>
@@ -146,7 +175,7 @@ form>*:not(button){flex:1 1 200px}
 <button id="draftJob" data-admin type="button">Susun draf dengan AI</button><form id="job" data-admin><select name="uid" required></select><select name="days" aria-label="Frekuensi"><option value="0">Sekali</option><option value="1">Setiap hari</option><option value="7">Setiap minggu</option></select><input name="title" required maxlength="240" placeholder="Judul tugas"><label>Tenggat WIB <input name="due" type="datetime-local" required></label><label><input type="checkbox" name="urgent"> Mendesak</label><label>Penerima tambahan<select id="others" name="others" multiple size="3"></select></label><textarea name="checklist" placeholder="Checklist, satu langkah per baris"></textarea><button>Berikan tugas</button></form>
 <div id="repeat"></div><div id="jobs"></div></details>
 <details><summary>Jadwal cabang</summary>
-<div data-admin><p>Jika nama cabang terdaftar di bawah, absensi di jadwal tersebut memakai radius. Cabang lain tidak dibatasi GPS.</p>
+<div data-admin><p>Pilih perusahaan di atas sebelum menyimpan radius. Nama cabang harus sesuai jadwal. Absen dibuka 60 menit sebelum shift.</p>
 <form id="site"><input name="name" placeholder="Nama cabang" required><input type="number" step="any" name="lat" placeholder="Lintang" required><input type="number" step="any" name="lon" placeholder="Bujur" required><input type="number" name="radius" min="20" max="10000" placeholder="Radius (meter)" required><button>Simpan titik cabang</button></form>
 <div id="sites"></div></div><form id="plan" data-admin><select name="uid" required></select><input name="branch" placeholder="Cabang" required><label>Masuk WIB <input name="begin" type="datetime-local" required></label><label>Pulang WIB <input name="end" type="datetime-local" required></label><button>Tambah jadwal</button></form><div id="plans"></div></details>
 <details data-admin><summary>Aturan pengingat otomatis</summary><p>Jeda dalam menit sejak kejadian. Gunakan {nama} dan {judul}. Pengulangan hanya untuk tugas mendesak yang belum dimulai.</p><form id="policy"><label>Ulangi tiap menit (0 = mati, minimal 5)<input name="minutes" type="number" required min="0" max="1440"></label><label>Menit setelah tenggat sebelum lapor atasan<input name="late" type="number" min="0" max="1440" required></label><button>Simpan jeda</button></form><div id="rules"></div></details>
@@ -162,14 +191,14 @@ form>*:not(button){flex:1 1 200px}
 <form id="hr"><select name="uid" data-admin></select><select id="kind" name="kind"></select><select name="pid" id="leavePlan" hidden></select>
 <textarea required name="body" placeholder="Keterangan, periode dan tanggal"></textarea><label id="ot" hidden>Jumlah menit lembur<input name="minutes" type="number" min="0" max="1440" value="0"></label><input name="amount" type="number" min="0" value="0" aria-label="Nominal atau poin"><button>Simpan</button></form><h3>Saldo pinjaman</h3><p>Pencatatan transaksi yang sudah terjadi. Tidak mengirim uang atau memotong gaji.</p><div id="loans"></div><h3>Pengajuan</h3><div id="cases"></div></details>
 <details><summary>Rekap absensi, kinerja dan gaji</summary><p>Draf bulanan menurut tanggal pencatatan WIB. Tarif tambahan berlaku per bulan dan karyawan. Periksa agar tidak menghitung komponen dua kali. Tidak memotong saldo atau membayar gaji.</p><form id="period"><input type="month" name="month" required><button>Tampilkan</button></form><div id="totals"></div></details>
-<details><summary>Sambungkan Android</summary><p>Hanya masukkan kode ke aplikasi Performax Pro resmi pada perangkat sendiri. Berlaku satu kali selama dua menit. Sesi perangkat berlaku 12 jam.</p><button id="connect">Buat kode</button></details>
+<details><summary>Sambungkan Android</summary><p>Hanya masukkan kode ke aplikasi Performax Pro resmi pada perangkat sendiri. Berlaku satu kali selama dua menit. Sesi awal 12 jam, diperpanjang saat absen masuk.</p><button id="connect">Buat kode</button></details>
 <style>
 #routeDialog,#threadDialog{width:min(560px,94vw);max-height:86vh;overflow:auto;overflow-wrap:anywhere}
 #routeMap{height:45vh}#panel .btn{padding:10px 12px;font-size:14px}
 #panel form label{min-width:0}#panel form label select{max-width:100%}
 #discussion label{margin:12px 0}#discussion p{border-top:1px solid #eee;padding:9px 0}
 </style>
-<dialog id="routeDialog"><button class="alt" onclick="this.parentNode.close()">Tutup</button><h2 id="routeTitle"></h2><p id="routeRange"></p><div id="routeMap"></div></dialog>
+<dialog id="routeDialog"><button class="alt" onclick="this.parentNode.close()">Tutup</button><h2 id="routeTitle"></h2><p id="routeRange"></p><div id="routeMap"></div><div id="routeControls"><button type="button" id="play10">Putar</button><input type="range" aria-label="Urutan posisi" id="scrub10" min="0" value="0"><span id="stamp10"></span></div></dialog>
 <dialog id="threadDialog"><button class="alt" onclick="this.parentNode.close()">Tutup</button><h2 id="threadTitle"></h2><p id="threadError" role="alert"></p><div id="discussion"></div><form id="talk"><textarea id="comment" required placeholder="Tulis pesan"></textarea><button>Kirim</button></form><form id="attach"><label>Bukti JPG, PNG, MP4 atau PDF, maksimal 8 MB<input type="file" id="attachment" accept="image/jpeg,image/png,video/mp4,application/pdf" required></label><button>Unggah bukti</button></form></dialog>
 <dialog id="keyDialog"><h2>Salin dan simpan secara privat</h2><code id="keyText"></code><p><button onclick="this.closest('dialog').close()">Tutup</button></p></dialog>
 </div>
@@ -366,6 +395,29 @@ body.night :is(article,header,details,dialog,#bottom,#panel,#welcome,#workspace,
 body.night :is(label,h1,h2,h3,summary,small,#today,#heading,#identity,.name,.jobTime,#scopePanel label,#hub label,.btn.alt){color:#d1ebe2!important}
 body.night :is(#nav,#deskNav) button[aria-current]{background:#0e604c!important}
 body.night .leaflet-container{color:#142540}
+#office{max-width:980px;margin:auto;overflow-wrap:anywhere}
+#office details,#office article{background:#fff;border:1px solid var(--line);border-radius:20px;margin:14px 0;padding:15px 18px}
+#office summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:36px;font-size:16px;font-weight:750}
+#office summary:after{content:'＋';color:#15967a}
+#office details[open]>summary:after{content:'−'}
+#office form,#office label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:12px 0;font-size:14px;font-weight:600;min-width:0}
+#office .entry{padding:12px 0;border-top:1px solid var(--line);white-space:pre-wrap}
+#office button{margin:5px 5px 5px 0;min-height:44px}
+#office svg{width:18px;vertical-align:middle;margin-right:6px}
+#numbers10{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#numbers10 div{background:#e0f5ed;color:#075747;padding:14px;border-radius:17px;font-size:13px}
+#numbers10 b{font-size:23px;display:block}
+#numbers10 div:last-child{grid-column:1/-1;background:linear-gradient(115deg,#007762,#073936);color:white}
+#numbers10 div:nth-child(3),#numbers10 div:nth-child(5){background:#fff0de;color:#804214}
+#chart10 div{display:grid;grid-template-columns:38px 1fr 52px;gap:6px;align-items:center;margin:6px 0}
+#chart10 progress{max-width:100%;width:100%;accent-color:#00816a}
+#chart10 small{text-align:right}
+#posts10{max-height:360px;overflow:auto}
+#goTen{display:flex;gap:10px;align-items:center;justify-content:center;width:100%;margin:15px auto}
+#goTen svg{width:20px}
+#routeControls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#routeControls input{flex:1;min-width:90px;padding:0}
+@media(min-width:760px){#numbers10{grid-template-columns:repeat(4,1fr)}}
 </style><script src="/leaflet.js"></script>
 <script>
 const $=id=>document.getElementById(id), time=t=>new Date(t*1000).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'short',timeStyle:'medium'})+' WIB'
@@ -379,7 +431,7 @@ async function api(path,method='GET',value){
  return r.redirected?null:r.json()
 }
 function stop(){epoch++;if(watch!=null)navigator.geolocation.clearWatch(watch);watch=null;$('consent').checked=false;$('position').textContent='Lokasi tidak dibagikan.'}
-function reset(){hubSeq++;hubData=null;company='';staffKey=null;$('shortcuts').replaceChildren();for(const id of ['bio','files','fixes','agenda','person','totals'])$(id).replaceChildren();$('personal').reset();attempted=false;firstPage=true;forgetTeam();staff=[];me=null;routeLayer?.clearLayers();$('security').replaceChildren();delete $('security').dataset.last;localStorage.removeItem('pro.account');$('outbox').hidden=true;$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
+function reset(){clear10();hubSeq++;hubData=null;company='';staffKey=null;$('shortcuts').replaceChildren();for(const id of ['bio','files','fixes','agenda','person','totals'])$(id).replaceChildren();$('personal').reset();attempted=false;firstPage=true;forgetTeam();staff=[];me=null;routeLayer?.clearLayers();$('security').replaceChildren();delete $('security').dataset.last;localStorage.removeItem('pro.account');$('outbox').hidden=true;$('reviews').replaceChildren();delete $('reviews').dataset.keys;currentWork=undefined;$('avatar').hidden=$('bell').hidden=true;document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('toast').hidden=true;stop();events?.close();seq++;$('workspace').hidden=$('logout').hidden=true;$('welcome').hidden=false;layer?.clearLayers();$('list').replaceChildren();$('history').replaceChildren()}
 function text(tag,s){let el=document.createElement(tag);el.textContent=s;return el}
 const livePins=new Map()
 let attempted=false,googleTeam,loadingTeam=false,googleEpoch=0,gFirst=true,googleMode=false
@@ -504,6 +556,11 @@ async function refresh(){
 $('clock').onclick=async()=>{let action=me.shift?'stop':'start';let point
  if(!confirm(action==='start'?'Verifikasi untuk absen masuk?':'Verifikasi untuk absen pulang?'))return
  try{
+ if(action==='start'){
+  const gate=await api('window')
+  if(!gate.allowed)throw Error(gate.message)
+  needsGPS=gate.gps
+ }
  if(action==='start'&&needsGPS){
  if(!confirm('Periksa lokasi satu kali untuk absensi di cabang ini?'))return
  const p=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:18000,maximumAge:0,enableHighAccuracy:true}))
@@ -603,8 +660,8 @@ async function boot(){
  events.onmessage=e=>{if(e.data==='revoked'){reset();return}$('status').classList.add('online');$('status').textContent='Terhubung';refresh().catch(()=>{if(me){pauseMap();$('status').classList.remove('online');$('status').textContent='Data belum diperbarui. Menunggu koneksi…'}})}
  events.onerror=()=>{$('status').classList.remove('online');$('status').textContent='Terputus · menunggu koneksi';seq++;pauseMap()}
 }
-const labels={absent:'Belum absen',urgent:'Tugas mendesak belum selesai',offline:'Lokasi belum diperbarui',disabled:'Layanan lokasi mati',permission:'Izin lokasi hilang',report:'Laporan harian',leave:'Cuti',loan:'Pinjaman',appeal:'Banding',resign:'Pengunduran diri',overtime:'Lembur',salary:'Gaji',deduction:'Potongan',bonus:'Bonus',kpi:'Poin KPI',violation:'Pelanggaran',open:'Baru',doing:'Dikerjakan',review:'Perlu ditinjau',done:'Selesai',posted:'Tercatat',pending:'Menunggu',approved:'Disetujui',rejected:'Ditolak'}
-let needsGPS=false,staff=[],lastMail=0,staffKey='',workSeq=0,timerToast
+const labels={checkout:'Belum absen pulang',absent:'Belum absen',urgent:'Tugas mendesak belum selesai',offline:'Lokasi belum diperbarui',disabled:'Layanan lokasi mati',permission:'Izin lokasi hilang',report:'Laporan harian',leave:'Cuti',loan:'Pinjaman',appeal:'Banding',resign:'Pengunduran diri',overtime:'Lembur',salary:'Gaji',deduction:'Potongan',bonus:'Bonus',kpi:'Poin KPI',violation:'Pelanggaran',open:'Baru',doing:'Dikerjakan',review:'Perlu ditinjau',done:'Selesai',posted:'Tercatat',pending:'Menunggu',approved:'Disetujui',rejected:'Ditolak'}
+let lastReceived10=0,needsGPS=false,staff=[],lastMail=0,staffKey='',workSeq=0,timerToast
 const fields=f=>Object.fromEntries(new FormData(f))
 const when=v=>Date.parse(v+':00+07:00')/1000
 function popup(s){$('toast').textContent=s;$('toast').hidden=false;clearTimeout(timerToast);timerToast=setTimeout(()=>$('toast').hidden=true,5000)}
@@ -620,7 +677,10 @@ function form(id,fn){
  catch(err){popup(err.message)}finally{if(b)b.disabled=false}
  }
 }
-form('site',d=>api('site','POST',d))
+form('site',d=>{
+ if(!company&&Array.from($('companyFilter').options).some(x=>x.value&&x.value!=='—'))throw Error('Pilih perusahaan terlebih dahulu.')
+ return api('site','POST',{...d,company:company==='—'?'':company})
+})
 $('kind').onchange=()=>{
  const type=$('kind').value,amount=$('hr').elements.amount
  $('ot').hidden=$('hr').elements.minutes.disabled=type!=='overtime'
@@ -691,6 +751,10 @@ async function work(){
  if(saved&&[...$('leavePlan').options].some(o=>o.value===saved))$('leavePlan').value=saved
  $('kind').onchange()
  for(const id of ['sites','repeat','jobs','cases','plans','mail','sources'])$(id).replaceChildren()
+ if(w.inbox.length&&w.inbox[0].id!==lastReceived10){
+  const ids=w.inbox.map(r=>r.id);lastReceived10=ids[0]
+  api('received','POST',{ids}).catch(()=>{lastReceived10=0})
+ }
  const unread=w.inbox.filter(x=>!x.seen)
  $('mailTitle').textContent='Pesan • '+unread.length+' belum dibaca'
  async function read(x){await api('read/'+x.id,'POST');await work()}
@@ -713,7 +777,7 @@ async function work(){
  if(!me.admin&&j.state==='open')action(d,'Mulai kerjakan',move('start'))
  if(!me.admin&&j.state==='doing')action(d,'Kirim hasil',move('submit'))
  }
- for(const site of w.sites||[])entry('sites',site.name+' • '+site.radius+' m • '+site.lat+', '+site.lon)
+ for(const site of w.sites||[])entry('sites',(site.company||'Tanpa penempatan')+' • '+site.name+' • '+site.radius+' m • '+site.lat+', '+site.lon)
  for(const r of w.recurring||[]){
  const el=entry('repeat',who(r.uid)+' • '+r.title+' • setiap '+r.days+' hari')
  action(el,'Hentikan pengulangan',async()=>{await api('recurring/'+r.id,'DELETE');await work()})
@@ -783,7 +847,7 @@ function icon(name){
  for(const [k,v] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-linecap':'round','stroke-linejoin':'round','stroke-width':1.8,'aria-hidden':true}))el.setAttribute(k,v)
  const path=document.createElementNS(el.namespaceURI,'path');path.setAttribute('d',icons[name]);el.append(path);return el
 }
-const titles={hub:'Pusat tim',home:'Beranda',jobs:'Tugas',mail:'Pesan',performance:'Kinerja',profile:'Profil',attendance:'Absensi',plans:'Jadwal',hr:'Administrasi',rules:'Pengingat',team:'Peta tim',pay:'Slip gaji'}
+const titles={office:'Operasional',hub:'Pusat tim',home:'Beranda',jobs:'Tugas',mail:'Pesan',performance:'Kinerja',profile:'Profil',attendance:'Absensi',plans:'Jadwal',hr:'Administrasi',rules:'Pengingat',team:'Peta tim',pay:'Slip gaji'}
 const mainNav=['home','jobs','mail','performance','profile']
 const sections=['mail','jobs','plans','rules','sources','hr','totals','connect']
 for(const id of sections)$(id).closest('details').dataset.slot=id
@@ -795,12 +859,13 @@ const hm=t=>fmt(t,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).replace('.'
 const stamp=t=>Math.floor((t+25200)/86400)
 const seconds=()=>Date.now()/1000
 function link(target,label,symbol){
+ if(symbol==='office')symbol='performance'
  if(symbol==='hub')symbol='profile'
  const b=text('button','');b.type='button';b.append(icon(symbol||target),label);b.dataset.to=target;b.onclick=()=>go(target);return b
 }
 const menuNames={team:'Peta & tim',hr:'Administrasi',plans:'Jadwal',rules:'Pengingat',pay:'Slip gaji',performance:'Kinerja',attendance:'Absensi'}
 function buildDirectory(){
- const ids=me.owner?['hub','jobs','team','plans','mail','hr','rules','performance']:['hub','jobs','plans','mail','attendance','hr','performance','pay']
+ const ids=me.owner?['office','hub','jobs','team','plans','mail','hr','rules','performance']:['office','hub','jobs','plans','mail','attendance','hr','performance','pay']
  for(const holder of [$('deskNav'),$('menuList')]){
   holder.replaceChildren()
   for(const id of ids){
@@ -903,7 +968,12 @@ function display(scroll=false){
  $('profileCard').hidden=page!=='profile'
  $('securityPanel').hidden=!['team','profile'].includes(page)
  $('home').hidden=!isHome
- $('scopePanel').hidden=!me.owner||!['hub','home','team','jobs','performance','plans','pay'].includes(page)
+ $('goTen').hidden=!isHome
+ $('goTen').textContent=me.owner?'Dasbor eksekutif dan operasional':'Grup, KPI dan riwayat'
+ $('office').hidden=page!=='office'
+ if(page!=='office'&&panel10)clear10()
+ if(page==='office'&&(scroll||!panel10))load10()
+ $('scopePanel').hidden=!me.owner||!['office','hub','home','team','jobs','performance','plans','pay'].includes(page)
  if(page!=='hub'){hubSeq++;hubData=null}
  $('hub').hidden=page!=='hub'
  if(page==='hub'&&(scroll||!hubData))loadHub()
@@ -970,7 +1040,7 @@ setInterval(clockCard,15000)
 function dashboard(){
  clockCard()
  if(!$('shortcuts').childElementCount){
-  for(const id of (me.admin?['hub','jobs','plans','profile']:['plans','hr','attendance','profile'])){
+  for(const id of (me.admin?['office','hub','jobs','plans','profile']:['plans','hr','attendance','profile'])){
    let b=link(id,id==='hub'?'Karyawan':id==='jobs'?'Buat tugas':id==='hr'&&!me.admin?'Izin':id==='attendance'?'Riwayat':id==='profile'?'Lainnya':titles[id],id==='team'?'pin':id==='attendance'?'clock':id==='profile'?'rules':id)
    if(id==='hr'&&!me.admin)b.onclick=()=>{$('kind').value='leave';$('kind').onchange();go('hr')}
    if(id==='hub')b.onclick=()=>{go('hub');$('register').open=true}
@@ -1124,6 +1194,26 @@ async function showRoute(uid,name){
   group.push([r.lat,r.lon]);all.push([r.lat,r.lon]);prev=r
  }
  draw()
+ const frames=rows.slice().reverse(),slider=$('scrub10'),play=$('play10')
+ $('routeControls').hidden=!frames.length
+ slider.value=0;slider.max=Math.max(0,frames.length-1)
+ let cursor,interval
+ function pause(){clearInterval(interval);interval=null;play.textContent='Putar'}
+ function frame(){
+  const r=frames[+slider.value];if(!r)return
+  const pt=[r.lat,r.lon]
+  if(!cursor)cursor=L.circleMarker(pt,{radius:9,color:'#fff',weight:2,fillColor:'#dd6129',fillOpacity:1}).addTo(routeLayer)
+  cursor.setLatLng(pt);$('stamp10').textContent=time(r.observed)
+ }
+ slider.oninput=frame
+ play.onclick=()=>{
+  if(interval){pause();return}
+  if(+slider.value>=frames.length-1)slider.value=0
+  frame();play.textContent='Jeda'
+  interval=setInterval(()=>{if(+slider.value>=frames.length-1){pause();return}slider.value=+slider.value+1;frame()},650)
+ }
+ $('routeDialog').onclose=()=>{pause();routeLayer.clearLayers();play.onclick=slider.oninput=null}
+ pause();frame()
  if(all.length)routeMap.fitBounds(all,{maxZoom:16,padding:[12,12]})
  $('routeRange').textContent=rows.length?time(rows[rows.length-1].observed)+' – '+time(rows[0].observed):'Belum ada riwayat yang dibagikan.'
 }
@@ -1151,7 +1241,8 @@ async function totals(month){
  for(const x of rows){
   const rp=v=>'Rp'+v.toLocaleString('id-ID')
   const d=entry('totals',x.name+' • '+x.company+' / '+x.branch+'\n'+x.attended+' dari '+x.scheduled+' jadwal hadir • '+x.leave+' cuti • '+x.missing+' tanpa absen\n'+x.late+' menit terlambat • '+x.early+' menit pulang awal • '+x.overtime+' menit lembur\nKPI '+x.points+' • '+x.tasks+' tugas selesai\nGaji tercatat '+rp(x.salary)+' • Bonus dan tambahan '+rp(x.daily+x.bonus+x.performance+x.extra)+'\nPotongan dan simulasi '+rp(x.deduction+x.penalty+x.payment)+'\n')
-  d.append(text('strong','Draf bersih '+rp(x.net)),text('br',''))
+  d.append(text('p','THR '+rp(x.thr||0)+' · BPJS '+rp(x.bpjs||0)+' · PPh 21 '+rp(x.tax||0)))
+  d.append(text('strong',(x.locked?'Terkunci • ':'Draf bersih ')+rp(x.net)),text('br',''))
   download(d,'Slip PDF','report/'+month+'?fmt=pdf&uid='+x.id)
   if(me.admin){
    const settings=document.createElement('details');settings.append(text('summary','Simulasi tarif '+month))
@@ -1261,7 +1352,7 @@ function chooseCompany(rows){
  render(rows.filter(belongs))
 }
 $('companyFilter').onchange=async e=>{
- company=e.target.value;first=gFirst=true;staffKey=null;hubData=null
+ clear10();company=e.target.value;first=gFirst=true;staffKey=null;hubData=null
  $('person').replaceChildren();$('directorySearch').value=''
  $('totals').replaceChildren();$('job').reset();$('seriesForm').reset()
  await refresh()
@@ -1326,7 +1417,7 @@ function drawPerson(){
   $('seriesForm').elements.branch.value=x.branch||''
   for(const f of hubData.docs.filter(f=>f.uid===x.id))download($('files'),f.title+' · PDF','vault/'+f.id)
   if(!$('files').childElementCount)$('files').append(blank('Belum ada dokumen.'))
-  $('fixForm').elements.sid.replaceChildren(...hubData.shifts.filter(y=>y.uid===x.id).map(y=>new Option(time(y.start)+' – '+hm(y.finish),y.id)))
+  $('fixForm').elements.sid.replaceChildren(...hubData.shifts.filter(y=>y.uid===x.id).map(y=>new Option(time(y.start)+' – '+(y.finish?hm(y.finish):'Belum pulang'),y.id)))
  }
  const agenda=hubData.holidays.map(h=>[h.day,'Libur • '+h.title])
  for(const p of hubData.plans.filter(y=>y.uid===x?.id))agenda.push([new Date((p.begin+25200)*1000).toISOString().slice(0,10),(p.onleave?'Cuti • ':'')+p.branch+' · '+hm(p.begin)+'–'+hm(p.end)+(stamp(p.end)>stamp(p.begin)?' (+1)':'')])
@@ -1334,7 +1425,7 @@ function drawPerson(){
  if(!agenda.length)$('agenda').append(blank('Belum ada jadwal atau libur bulan ini.'))
  for(const c of hubData.changes){
   const who=hubData.members.find(y=>y.id===c.uid&&belongs(y));if(!who)continue
-  const d=entry('fixes',who.name+' • '+(c.state==='pending'?'Menunggu':c.state)+'\n'+time(c.original)+' – '+time(c.ended)+'\nUsulan • '+time(c.start)+' – '+time(c.finish)+'\n'+c.reason)
+  const d=entry('fixes',who.name+' • '+(c.state==='pending'?'Menunggu':c.state)+'\n'+time(c.original)+' – '+(c.ended?time(c.ended):'Belum pulang')+'\nUsulan • '+time(c.start)+' – '+time(c.finish)+'\n'+c.reason)
   if(me.owner&&c.state==='pending')for(const ok of [true,false])action(d,ok?'Setujui':'Tolak',async()=>{if(confirm((ok?'Setujui':'Tolak')+' koreksi '+who.name+'?')){await api('correction/'+c.id+'/'+ok,'POST');await loadHub()}})
  }
  if(!$('fixes').childElementCount)$('fixes').append(blank('Tidak ada usulan koreksi.'))
@@ -1367,5 +1458,140 @@ $('owner').lastElementChild.remove()
 if(/; wv\)/.test(navigator.userAgent)&&location.hash==='#team'){ $('owner').append($('register'),$('assign')) }
 $('owner').prepend($('attention'))
 $('profileCard').prepend(link('hub','Pusat tim · Kalender dan dokumen','profile'))
+let panel10=null,ticket10=0,older10=0,earlier10=0
+const cash10=n=>'Rp'+Number(n).toLocaleString('id-ID')
+const showError10=e=>{popup(e.message);$('note10').textContent=e.message}
+const mo10=()=>$('mo10').value||monthNow()
+$('mo10').value=monthNow()
+function choices10(el,options){
+ const old=el.value
+ el.replaceChildren(...options.map(([label,id])=>new Option(label,id)))
+ if([...el.options].some(o=>o.value===old))el.value=old
+}
+async function post10(path,d={},msg='Berhasil disimpan'){
+ await api(path,'POST',d);popup(msg);await load10();await work()
+}
+async function load10(){
+ const key=++ticket10
+ $('note10').textContent='Memuat data…';$('office').inert=true
+ try{
+  const a=await api('office/'+mo10()+'?co='+encodeURIComponent(company))
+  if(key!==ticket10||!me||page!=='office')return
+  panel10=a
+  $('note10').textContent=me.owner?'Ringkasan hari ini • WIB. Gaji dan KPI mengikuti periode pilihan.':'KPI dan saldo cuti mengikuti tahun pilihan.'
+  for(const id of ['overviewTen','audit10','ai10','assign10','pick10'])$(id).hidden=!me.owner
+  $('type10').querySelector('option[value=status]').disabled=!me.owner
+  if(!me.owner&&$('type10').value==='status')$('type10').value='inbox'
+  if(me.owner){
+   const count=k=>a.branches.reduce((n,r)=>n+r[k],0)
+   const leave=currentWork.overview.attendance.leave
+   $('numbers10').replaceChildren()
+   for(const [name,n] of [['Karyawan',count('staff')],['Hadir',count('present')],['Masuk terlambat',a.late],['Cuti',leave],['Belum absen',Math.max(0,count('staff')-count('present')-leave)],['Lewat tenggat',count('overdue')],['Pengajuan',a.pending],['Tinjauan tugas',count('review')],['Estimasi gaji bersih · '+mo10(),cash10(a.pay.reduce((s,r)=>s+r.net,0))]]){
+    let el=text('div',name);el.append(text('b',n));$('numbers10').append(el)
+   }
+   $('branches10').replaceChildren()
+   for(const r of a.branches){
+    const tasks=a.pay.filter(p=>p.company===(r.company==='Belum diatur'?'—':r.company)&&p.branch===r.branch).reduce((n,p)=>n+p.tasks,0)
+    entry('branches10',r.company+' • '+r.branch+'\n'+r.present+'/'+r.staff+' hadir hari ini · '+tasks+' tugas selesai dari periode pilihan')
+   }
+   $('forecast10').textContent=a.trendNote
+   $('links10').replaceChildren(link('hub','Koreksi','profile'),link('hr','Pengajuan','hr'),link('jobs','Tugas','jobs'),link('performance','Laporan','performance'))
+   $('logs10').replaceChildren()
+   for(const r of a.audit)entry('logs10',time(r.created)+' · #'+r.uid+' · '+r.event)
+   $('aiState10').textContent=a.ai?'Kunci tersedia. Uji melalui menu Kinerja.':'Analisis lokal aktif. Gemini belum dikonfigurasi.'
+   choices10($('job10'),a.jobs.map(j=>[j.title+' · '+(a.people.find(p=>p.id===j.uid)?.name||'#'+j.uid),j.id]))
+   job10()
+  }
+  $('queue10').replaceChildren()
+  for(const j of a.queue){
+   const d=entry('queue10',j.name+' • '+j.title+'\n'+j.proof)
+   for(const [act,title] of [['approve','Teruskan ke Owner'],['return','Kembalikan']])action(d,title,()=>post10('flow/'+j.id+'/'+act+'/0'))
+  }
+  if(!a.queue.length&&!me.owner)$('queue10').append(blank('Belum ada tugas untuk ditinjau.'))
+  choices10($('worker10'),a.people.map(p=>[p.name+' • '+p.company,p.id]))
+  person10()
+  choices10($('room10'),a.rooms.map(r=>[r.filter(Boolean).join(' • '),JSON.stringify(r)]))
+  await Promise.all([readRoom10(false),history10(false)])
+ }catch(e){if(key===ticket10)showError10(e)}
+ finally{if(key===ticket10)$('office').inert=false}
+}
+function job10(){
+ const a=panel10,j=a.jobs.find(j=>j.id===$('job10').value*1)
+ $('ops10').replaceChildren();$('delegate10').replaceChildren()
+ $('move10').disabled=true
+ $('review10').textContent='Tidak ada tugas aktif.'
+ if(!j)return
+ $('review10').textContent=labels[j.state]+' • '+(j.lead?(j.approved?'Disetujui atasan':'Menunggu tahap atasan'):'Langsung ke Owner')
+ action($('ops10'),j.lead?'Kembali ke persetujuan langsung':'Wajibkan tinjauan atasan',()=>{if(confirm('Ubah alur persetujuan tugas ini?'))return post10('flow/'+j.id+'/'+(j.lead?'cancel':'route')+'/0')})
+ const who=a.people.find(p=>p.id===j.uid)
+ if(who&&j.state==='open')choices10($('delegate10'),a.people.filter(p=>p.company===who.company&&p.id!==j.uid&&p.company!=='—').map(p=>[p.name,p.id]))
+ $('move10').disabled=!$('delegate10').value
+}
+$('move10').onclick=()=>{if(confirm('Alihkan tugas dan reset tinjauan atasan?'))post10('flow/'+$('job10').value+'/delegate/'+$('delegate10').value).catch(showError10)}
+$('job10').onchange=job10
+function person10(){
+ const a=panel10,p=a.people.find(p=>p.id==+$('worker10').value)
+ $('policy10').hidden=$('money10').hidden=!p||!me.owner
+ $('balance10').textContent='Belum ada karyawan.';$('payInfo10').textContent='';$('chart10').replaceChildren()
+ if(!p)return
+ $('balance10').textContent='Cuti terpakai '+p.used+' shift • '+(p.quota==null?'Kuota belum diatur':'Sisa '+(p.quota-p.used)+' shift')+(p.expires?' • Akhir kontrak '+p.expires:'')+(p.trial?' • Akhir percobaan '+p.trial:'')
+ const f=$('policy10').elements;f.quota.value=p.quota??'';f.trial.value=p.trial||''
+ const data=a.trend[p.id]
+ $('chart10').append(text('h3','KPI '+mo10().slice(0,4)+' · '+data.reduce((s,n)=>s+n,0)+' poin'))
+ data.forEach((n,i)=>{const r=text('div',''),bar=document.createElement('progress');bar.max=Math.max(1,...data);bar.value=n;r.append(text('span','Jan Feb Mar Apr Mei Jun Jul Agu Sep Okt Nov Des'.split(' ')[i]),bar,text('small',n));$('chart10').append(r)})
+ const m=a.pay.find(x=>x.id===p.id)
+ if(!m){$('money10').hidden=true;return}
+ $('payInfo10').textContent=(m.locked?'Terkunci':'Draf')+' • '+cash10(m.net)+' bersih · THR '+cash10(m.thr)+' · BPJS '+cash10(m.bpjs)+' · PPh 21 '+cash10(m.tax)
+ for(const k of ['thr','bpjs','tax']){const el=$('money10').elements[k];el.value=m[k];el.readOnly=m.locked}
+ for(const b of $('money10').querySelectorAll('button'))b.hidden=(b.value==='unlock')!==m.locked
+}
+$('worker10').onchange=person10
+$('policy10').onsubmit=e=>{e.preventDefault();const d=fields(e.target);post10('policy10/'+$('worker10').value,{year:+mo10().slice(0,4),quota:d.quota===''?null:+d.quota,trial:d.trial||null}).catch(showError10)}
+$('money10').onsubmit=e=>{e.preventDefault();const action=e.submitter?.value||'save'
+ if(confirm('Konfirmasi '+e.submitter.textContent+' untuk '+$('worker10').selectedOptions[0].text+' periode '+mo10()+'?'))post10('pay10/'+mo10()+'/'+$('worker10').value,{...fields(e.target),action}).catch(showError10)}
+async function readRoom10(more){
+ const key=ticket10,room=$('room10').value
+ $('talk10').hidden=!room;$('old10').hidden=true
+ if(!more)$('posts10').replaceChildren()
+ if(!room){$('posts10').append(blank('Belum ada grup. Atur penempatan terlebih dahulu.'));return}
+ const [company,division]=JSON.parse(room)
+ const rows=await api('room?'+new URLSearchParams({company,division,before:more?older10:0}))
+ if(key!==ticket10||room!==$('room10').value)return
+ for(const r of rows)entry('posts10',r.name+' · '+time(r.t)+'\n'+r.body)
+ older10=rows.at(-1)?.id||0;$('old10').hidden=rows.length<30
+}
+$('talk10').onsubmit=async e=>{e.preventDefault();const [company,division]=JSON.parse($('room10').value)
+ try{await api('room','POST',{company,division,body:fields(e.target).body});e.target.reset();await readRoom10(false)}catch(e){showError10(e)}}
+$('room10').onchange=()=>{$('talk10').reset();readRoom10(false).catch(showError10)}
+$('old10').onclick=()=>readRoom10(true).catch(showError10)
+async function history10(more){
+ const k=$('type10').value,key=ticket10
+ $('receipt10').hidden=k!=='status'
+ if(!more)$('entries10').replaceChildren()
+ const rows=await api('archive/'+k+'?'+new URLSearchParams({co:k==='inbox'?'':company,before:more?earlier10:0}))
+ if(key!==ticket10||k!==$('type10').value)return
+ for(const r of rows){
+  const status=r.seen?'Dibaca':r.t?'Diterima aplikasi':'Terkirim ke kotak masuk'
+  const d=entry('entries10',[r.name,time(r.created||r.due||r.begin||r.start),r.title||r.body||r.branch,r.state?(labels[r.state]||r.state):'',r.finish?time(r.finish):r.end?time(r.end):'',k==='status'?status:''].filter(Boolean).join(' · '))
+  if(k==='inbox'&&!r.seen)action(d,'Tandai dibaca',async()=>{await api('read/'+r.id,'POST');await history10(false)})
+ }
+ earlier10=rows.at(-1)?.id||0;$('more10').hidden=rows.length<40
+ if(!more&&!rows.length)$('entries10').append(blank('Belum ada riwayat.'))
+}
+$('more10').onclick=()=>history10(true).catch(showError10)
+$('type10').onchange=()=>history10(false).catch(showError10)
+$('mo10').onchange=$('reload10').onclick=load10
+$('gem10').onsubmit=async e=>{e.preventDefault();if(!confirm('Aktifkan pemrosesan Gemini untuk draf dan ringkasan?'))return
+ try{await post10('supervisor-config',fields(e.target),'Konfigurasi disimpan.')}catch(err){showError10(err)}finally{e.target.reset()}}
+$('clear10').onclick=()=>{if(confirm('Hapus konfigurasi Gemini?'))post10('supervisor-config',{remove:true}).catch(showError10)}
+function clear10(){
+ ticket10++;panel10=null;$('gem10').reset();$('talk10').reset()
+ for(const id of ['posts10','numbers10','logs10','queue10','chart10','balance10','entries10','payInfo10','forecast10','worker10','room10','job10','delegate10','branches10','ops10'])$(id).replaceChildren()
+ for(const id of ['overviewTen','audit10','ai10','assign10','money10','policy10'])$(id).hidden=true
+}
+
+const gotoOffice=link('office','Operasional','performance');gotoOffice.id='goTen'
+$('home').after(gotoOffice)
+$('profileCard').prepend(link('office','Operasional • Grup dan arsip','performance'))
 boot().catch(()=>info('Tidak terhubung. Catatan offline tersedia setelah login pertama.'))
 </script></html>

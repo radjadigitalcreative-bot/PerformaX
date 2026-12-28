@@ -75,7 +75,7 @@ def install(app,db,auth,require_owner,now,notify):
             left join targets t on t.uid=s.id and t.month=? where s.active and not s.admin and (? or s.id=?) order by s.name""",a,b,month,*scope)
             return dict(members=members,holidays=rows("select * from holidays where day like ? and title!='' order by day",month+'-%'),
                 docs=rows('select id,uid,title,created from vault where ? or uid=? order by id desc',*scope),
-                shifts=rows('select id,uid,start,finish from shifts where (? or uid=?) and finish is not null and start>=? and start<? order by start desc',*scope,a,b),
+                shifts=rows('select id,uid,start,finish from shifts where (? or uid=?) and start>=? and start<? order by start desc',*scope,a,b),
                 changes=rows("select * from corrections where (? or uid=?) and (state='pending' or (original>=? and original<?)) order by id desc",*scope,a,b),
                 plans=rows("""select p.*,exists(select 1 from leave_plan l join cases c on c.id=l.cid where l.pid=p.id and c.state='approved') onleave from plans p where (? or uid=?) and begin>=? and begin<? order by begin""",*scope,a,b))
     @app.post('/api/personnel/{uid}')
@@ -86,8 +86,12 @@ def install(app,db,auth,require_owner,now,notify):
         with db(True) as c:
             actor=auth(c,request,True)
             valid(c,uid)
+            import office
+            office.unlocked(c,uid,d.month)
             try:c.execute('insert into personnel values(?,?,?,?,?,?,?) on conflict(uid) do update set number=excluded.number,job=excluded.job,division=excluded.division,phone=excluded.phone,joined=excluded.joined,expires=excluded.expires',(uid,d.number.strip() or None,d.job,d.division,d.phone,d.joined.isoformat(),d.expires.isoformat() if d.expires else None))
             except sqlite3.IntegrityError:raise HTTPException(409,'Nomor karyawan sudah digunakan.')
+            orig=c.execute('select salary from targets where uid=? and month=?',(uid,d.month)).fetchone()
+            access.log(c,actor['id'],f'Gaji #{uid} {d.month}: {orig[0] if orig else 0} → {d.salary}')
             c.execute('insert or replace into targets values(?,?,?,?)',(uid,d.month,d.salary,d.goal))
             access.log(c,actor['id'],f'Profil dan target #{uid} {d.month}')
         return True
@@ -123,7 +127,7 @@ def install(app,db,auth,require_owner,now,notify):
         if not 0<d.finish-d.start<=86400 or d.finish>now():raise HTTPException(422,'Periksa waktu masuk dan pulang.')
         with db(True) as c:
             u=auth(c,request)
-            s=c.execute('select * from shifts where id=? and uid=? and finish is not null',(d.sid,u['id'])).fetchone()
+            s=c.execute('select * from shifts where id=? and uid=?',(d.sid,u['id'])).fetchone()
             if not s or abs(s['start']-d.start)>86400:raise HTTPException(403)
             try:c.execute('insert into corrections(uid,sid,original,ended,start,finish,reason) values(?,?,?,?,?,?,?)',(u['id'],d.sid,s['start'],s['finish'],d.start,d.finish,d.reason))
             except sqlite3.IntegrityError:raise HTTPException(409)
@@ -138,8 +142,14 @@ def install(app,db,auth,require_owner,now,notify):
             x=c.execute("select * from corrections where id=? and state='pending'",(cid,)).fetchone()
             if not x:raise HTTPException(409)
             if approve:
+                import office
+                for t in (x['original'],x['start']):office.unlocked(c,x['uid'],office.monthof(t))
                 if c.execute('select 1 from shifts where uid=? and id!=? and start<? and (finish is null or finish>?)',(x['uid'],x['sid'],x['finish'],x['start'])).fetchone():raise HTTPException(409,'Shift bertumpuk.')
-                if not c.execute('update shifts set start=?,finish=? where id=? and uid=? and start=? and finish=?',(x['start'],x['finish'],x['sid'],x['uid'],x['original'],x['ended'])).rowcount:raise HTTPException(409)
+                if not c.execute('update shifts set start=?,finish=? where id=? and uid=? and start=? and finish IS ?',(x['start'],x['finish'],x['sid'],x['uid'],x['original'],x['ended'])).rowcount:raise HTTPException(409)
+                if x['ended'] is None:
+                    import presence
+                    presence.pending.pop(x['uid'],None)
+                    c.execute("update shifts set lat=null,lon=null,observed=null,accuracy=null,status='ended' where id=?",(x['sid'],))
             state='Disetujui' if approve else 'Ditolak'
             c.execute('update corrections set reviewer=?,state=? where id=?',(u['id'],state,cid))
             send(c,x['uid'],'correction','Koreksi absensi • '+state)
