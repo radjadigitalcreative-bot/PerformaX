@@ -155,6 +155,17 @@ public class Main extends Activity {
    LinearLayout quick=new LinearLayout(this);page.addView(quick);
    for(String t:new String[]{"Jadwal","Izin","Riwayat","Lainnya"})tile(quick,t,false,()->select(t));
   }
+  if(owner&&(home||tab.equals("Tim")||tab.equals("Peta")||tab.equals("Kinerja"))){
+   JSONArray names=w.optJSONArray("companies");
+   if(names!=null){
+    String[] choices=new String[names.length()+1];choices[0]="Semua perusahaan";
+    for(int i=0;i<names.length();i++)choices[i+1]=names.optString(i);
+    String selection=Pro.prefs.getString("scope","");
+    button((selection.isEmpty()?choices[0]:selection)+"   ▾",()->new AlertDialog.Builder(this).setTitle("Filter perusahaan").setItems(choices,(dlg,k)->{
+     Pro.prefs.edit().putString("scope",k==0?"":choices[k]).apply();recreate();
+    }).show());
+   }
+  }
   if(owner&&home){
    int total=0,here=0,active=0;
    JSONArray branches=w.optJSONObject("overview").optJSONArray("branches");
@@ -172,7 +183,7 @@ public class Main extends Activity {
     tile(quick,"Buat tugas",false,()->open("jobs","job"));
     tile(quick,"Jadwal",false,()->select("Jadwal"));
     tile(quick,"Lainnya",false,()->select("Tim"));
-    menu("Semua perusahaan • Filter dan rekap","hub","scopePanel");
+
    }
    if(home)label("Perlu perhatian",20);
    JSONObject counts=w.optJSONObject("overview").optJSONObject("attendance");
@@ -263,7 +274,8 @@ public class Main extends Activity {
    if(state.equals("done"))continue;
    boolean overdue=j.optLong("due")<System.currentTimeMillis()/1000;boolean hot=j.optInt("urgent")==1;
    TextView job=label((overdue?"Lewat tenggat  •  ":"")+(hot?"Mendesak  •  ":"")+j.optString("title")+"\n"+fmt("dd MMM  HH:mm",j.optLong("due"))+" WIB",16);
-   job.setBackground(shape(this,hot?0xffffefed:0xffeff7f4,15));job.setTextColor(hot?0xffab3328:INK);job.setPadding(d(14),d(14),d(14),d(14));
+   if(j.optInt("steps")>0)job.append("\n"+j.optInt("completed")+" / "+j.optInt("steps")+" subtugas • "+(100*j.optInt("completed")/j.optInt("steps"))+"%");
+   job.setBackground(shape(this,hot?0xffffefed:MINT,15));job.setTextColor(hot?0xffab3328:INK);job.setPadding(d(14),d(14),d(14),d(14));
    ((LinearLayout.LayoutParams)job.getLayoutParams()).topMargin=d(10);
    job.setOnClickListener(v->open("jobs","tabs"));
    if(!admin&&state.equals("open"))button("Mulai",()->post("job/"+id+"/start",new JSONObject()));
@@ -328,8 +340,8 @@ public class Main extends Activity {
   menu(owner?"Jadwal dan radius cabang":"Jadwal kerja","plans",owner?"site":"plans");
   if(owner){
    label("Pengelolaan tim",20);
-   menu("Daftarkan karyawan","team","add");
-   menu("Perusahaan, cabang dan atasan","team","unit");
+   menu("Daftarkan karyawan","hub","add");
+   menu("Perusahaan, cabang dan atasan","hub","unit");
    menu("Perangkat dan hak akses","team","securityPanel");
    menu("Riwayat kehadiran","team","history");
    menu("Lokasi dan riwayat rute","team","map");
@@ -427,7 +439,7 @@ public class Main extends Activity {
      card.detail.setText(profile.optInt("admin")==1?"WIB  •  Owner":profile.isNull("shift")?"WIB  •  Belum absen":"WIB  •  Sedang bekerja");
     });
     if(profile.optInt("admin")==0)flushNotes(profile.getString("account"));
-    JSONObject work=new JSONObject(Pro.call("/api/work",null));runOnUiThread(()->renderWork(profile,work));JSONArray m=work.getJSONArray("inbox");
+    JSONObject work=new JSONObject(Pro.call("/api/work?company="+Uri.encode(profile.optBoolean("owner")?Pro.prefs.getString("scope",""):""),null));runOnUiThread(()->renderWork(profile,work));JSONArray m=work.getJSONArray("inbox");
     if(!Pro.firebase)say("Push belum dikonfigurasi");
     for(int i=0;i<m.length();i++){JSONObject x=m.getJSONObject(i);
      if(x.getInt("urgent")==1&&x.getInt("seen")==0){urgent(x);break;}}
@@ -560,7 +572,7 @@ public class Main extends Activity {
   if(token.isEmpty())return;
   try(java.io.InputStream file=getAssets().open("live.html");java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
    byte[] buf=new byte[4096];int n;while((n=file.read(buf))!=-1)out.write(buf,0,n);
-   String html=out.toString("UTF-8");
+   String html=out.toString("UTF-8").replace("/api/team","/api/team?company="+Uri.encode(Pro.prefs.getString("scope","")).replace("'","%27"));
    android.webkit.CookieManager cookies=android.webkit.CookieManager.getInstance();
    cookies.setAcceptThirdPartyCookies(view,false);
    cookies.setCookie(Pro.base+"/","__Host-pro="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict",ok->{

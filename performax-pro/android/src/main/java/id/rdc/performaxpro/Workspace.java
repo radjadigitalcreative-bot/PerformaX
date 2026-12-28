@@ -97,7 +97,7 @@ public final class Workspace extends Activity {
   view.setDownloadListener((u,a,b,m,l)->save(Uri.parse(u)));
   cm.setCookie(BASE+"/",COOKIE+session+"; Path=/; Secure; HttpOnly; SameSite=Strict",ok->{
    if(isFinishing()||isDestroyed())return;
-   if(ok)view.loadUrl(BASE+"/#"+route);else{message("Sesi tidak tersedia.");finish();}
+   if(ok)view.loadUrl(BASE+"/?pxScope="+Uri.encode(Pro.prefs.getString("scope",""))+"&night="+Pro.prefs.getBoolean("night",false)+"#"+route);else{message("Sesi tidak tersedia.");finish();}
   });
  }
  public void onRequestPermissionsResult(int code,String[] p,int[] g){
